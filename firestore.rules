@@ -5,6 +5,18 @@ service cloud.firestore {
     function eu() { return /databases/$(database)/documents/colaboradores/$(request.auth.uid); }
     function membro() { return adm() || (request.auth != null && exists(eu()) && get(eu()).data.ativo == true); }
     function edita() { return adm() || (membro() && get(eu()).data.papel == 'editor'); }
+    // permissões por área, definidas pelo administrador no app (sem lista de permissões vale o papel antigo)
+    function pode(a) { return adm() || (membro() && (get(eu()).data.get('perm', null) == null ? get(eu()).data.papel == 'editor' : get(eu()).data.perm.get(a, false) == true)); }
+    function podeCol(col) {
+      return adm()
+        || (col in ['payments', 'avulsos'] && pode('pagamentos'))
+        || (col == 'players' && (pode('jogadores') || pode('pagamentos') || pode('times')))
+        || (col in ['presenca', 'sorteio', 'jogos'] && pode('times'))
+        || (col == 'confirma' && (pode('times') || pode('eventos')))
+        || (col == 'events' && pode('eventos'))
+        || (col == 'mensagens' && pode('mensagens'))
+        || (col == 'config' && pode('config'));
+    }
     match /colaboradores/{uid} {
       allow read: if membro() || (request.auth != null && request.auth.uid == uid);
       allow write: if adm();
@@ -22,9 +34,12 @@ service cloud.firestore {
           && request.resource.data.s == 'vai' && request.resource.data.g == true;
       }
     }
+    match /config/confirma {
+      allow write: if pode('times') || pode('eventos');
+    }
     match /{col}/{doc=**} {
       allow read: if col != 'colaboradores' && membro();
-      allow write: if col != 'colaboradores' && edita();
+      allow write: if col != 'colaboradores' && podeCol(col);
     }
   }
 }

@@ -301,7 +301,7 @@ img { max-width: 100%; }
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="config.js?v=202611271444"></script>
+<script src="config.js?v=202611271449"></script>
 <script>
 (function () {
   "use strict";
@@ -341,7 +341,7 @@ img { max-width: 100%; }
   }
   applyTheme(store.get("tema", "verde"));
   // Atualização automática: ao abrir ou voltar ao app, confere se há versão nova no site e recarrega.
-  const VERSAO = "202611271444";
+  const VERSAO = "202611271449";
   async function checaVersao() {
     try {
       const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
@@ -401,6 +401,12 @@ img { max-width: 100%; }
   }
   const byPrio = (a, b) => { const x = prio(a), y = prio(b); return x.g - y.g || x.key.localeCompare(y.key) || sortName(a, b); };
   const playerById = id => S.players.find(p => p.id === id);
+  // Permissões por área (o administrador define na tela de colaboradores)
+  const AREAS = [["pagamentos", "Mensalidade e avulsos"], ["jogadores", "Cadastro de jogadores"], ["times", "Presença e sorteio dos times"], ["eventos", "Eventos"], ["mensagens", "Mensagens e cobrança"], ["relatorio", "Ver relatório"], ["config", "Configurações"]];
+  const TAB_AREA = { caixa: "pagamentos", jogadores: "jogadores", eventos: "eventos", times: "times", msg: "mensagens" };
+  const permDe = c => { if (!c) return {}; if (c.perm) return c.perm; const ed = c.papel !== "leitor"; return Object.fromEntries(AREAS.map(([a]) => [a, a === "relatorio" ? true : ed])); };
+  S.pode = a => S.isAdmin || (!!S.perfil && S.perfil.ativo !== false && permDe(S.perfil)[a] === true);
+  const area = a => { S.canWrite = S.pode(a); };
   // Nível do jogador: Bom / Médio / Ruim (guardado como nota 9 / 6 / 3 para o equilíbrio dos times)
   const NIVEIS = [["bom", "Bom", 9, "ok"], ["medio", "Médio", 6, "warn"], ["ruim", "Ruim", 3, "bad"]];
   const nivel = p => { if (p.crianca) return "ruim"; const n = Number(p.skill ?? 5); return n >= 7 ? "bom" : n >= 4 ? "medio" : "ruim"; };
@@ -471,6 +477,7 @@ img { max-width: 100%; }
 
   // ---------- render ----------
   function render() {
+    if (S.me && S.pode) area(TAB_AREA[S.tab] || "times");
     document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === S.tab)));
     $("#hdTitle").firstChild.nodeValue = cfg().grupo || "Futebol de Sexta";
     const v = $("#view"); const fab = $("#fab"); fab.innerHTML = "";
@@ -481,7 +488,7 @@ img { max-width: 100%; }
     else if (S.tab === "msg") v.innerHTML = viewMensagens();
     else v.innerHTML = viewTimes(fab);
     if (!S.db) v.insertAdjacentHTML("afterbegin", `<div class="banner">Sem conexão com o banco de dados.</div>`);
-    else if (!S.canWrite) v.insertAdjacentHTML("afterbegin", `<div class="banner">Você está no modo só visualizar. Peça ao organizador para liberar edição.</div>`);
+    else if (!S.canWrite) v.insertAdjacentHTML("afterbegin", `<div class="banner">Você pode ver esta parte, mas não mexer. Peça ao organizador para liberar.</div>`);
     const s = $("#q"); if (s && S._focusQ) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
   }
 
@@ -630,6 +637,7 @@ img { max-width: 100%; }
 
   // ---------- folhas ----------
   function sheetPayment(pid) {
+    area("pagamentos");
     const p = playerById(pid); if (!p) return;
     const c = cfg(); const m = S.month; const pay = payOf(pid, m);
     const hist = S.payments.filter(x => x.playerId === pid).sort((a, b) => b.month.localeCompare(a.month)).slice(0, 8);
@@ -708,6 +716,7 @@ img { max-width: 100%; }
   }
 
   function sheetPlayer(pid) {
+    area("jogadores");
     const p = pid ? playerById(pid) : null;
     const d = Object.assign({ name: "", skill: 5, pos: "A", mensalista: true, active: true, phone: "", trazidoPor: "", evangelico: "", igreja: "", obs: "" }, p || {});
     const seg = (id, opts, cur) => `<div class="seg" id="${id}" style="grid-template-columns:repeat(${opts.length},1fr)">${opts.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`).join("")}</div>`;
@@ -759,9 +768,10 @@ img { max-width: 100%; }
   }
 
   function sheetSettings() {
+    area("config");
     const c = cfg(); const n = mensalistas().length;
     openSheet(`${sheetHead("Configurações")}
-      <button class="btn primary block" id="stRel">📊 Relatório: frequência, pagamentos e eventos</button>
+      ${S.pode("relatorio") ? `<button class="btn primary block" id="stRel">📊 Relatório: frequência, pagamentos e eventos</button>` : ""}
       <div class="field"><label for="stGrupo">Nome do grupo</label><input id="stGrupo" class="input" value="${esc(c.grupo)}"></div>
       <div class="field"><label for="stLemb">Começar a cobrar quantos dias antes do vencimento</label><input id="stLemb" class="input num" type="number" min="0" max="15" value="${Number(c.lembreteAntes ?? 3)}"></div>
       <div class="field"><label for="stColetes">Cores dos coletes (na ordem dos times)</label><input id="stColetes" class="input" value="${esc(c.coletes)}" placeholder="Amarelo, Verde, Vermelho, Preto, Lilás"></div>
@@ -802,7 +812,7 @@ img { max-width: 100%; }
       const num = s => parseFloat(String(s || "0").replace(/\./g, "").replace(",", ".")) || 0;
       $("#stDiv", el).onclick = () => { const q = num($("#stQuadra", el).value); if (!q || !n) { toast("Informe o valor da quadra."); return; } $("#stMens", el).value = (Math.ceil(q / n * 100) / 100).toFixed(2).replace(".", ","); };
       $("#stLogout", el).onclick = () => { closeSheet(); firebase.auth().signOut(); };
-      $("#stRel", el).onclick = () => sheetRelatorio();
+      const rl = $("#stRel", el); if (rl) rl.onclick = () => sheetRelatorio();
       $("#stAtualiza", el).onclick = () => { closeSheet(); atualizarAgora(); };
       const mg = $("#stMigra", el); if (mg) mg.onclick = async () => { mg.disabled = true; mg.textContent = "Passando…"; closeSheet(); await S.migraOutNov(); };
       const ex = $("#stExport", el); if (ex) ex.onclick = exportBackup;
@@ -941,6 +951,7 @@ img { max-width: 100%; }
   }
 
   function sheetEvent(evId) {
+    area("eventos");
     const ev = evId ? S.events.find(e => e.id === evId) : null;
     if (!ev) {
       openSheet(`${sheetHead("Novo evento")}
@@ -1118,6 +1129,7 @@ img { max-width: 100%; }
   }
 
   function sheetAvulsoNew() {
+    area("pagamentos");
     const c = cfg(); let method = store.get("method", "Pix"); let paid = true;
     const date0 = todayISO();
     const cands = S.players.filter(p => p.active !== false && p.mensalista === false).sort(sortName);
@@ -1166,6 +1178,7 @@ img { max-width: 100%; }
     });
   }
   function sheetAvulsoItem(id) {
+    area("pagamentos");
     const a = S.avulsos.find(x => x.id === id); if (!a) return;
     openSheet(`${sheetHead(a.name)}
       <div class="card num" style="font-size:16px">Jogo de <b>${fmtDate(a.date)}</b> · ${brl(a.amount)}<br>
@@ -1299,6 +1312,7 @@ img { max-width: 100%; }
     return { found: [...new Set(found)], out: [...new Set(out)].filter(p => !found.includes(p)), unknown };
   }
   function sheetZapColar() {
+    area("times");
     openSheet(`${sheetHead("Colar confirmações")}
       <p style="margin:0;font-size:14px">No WhatsApp, segure a última lista do grupo, toque em <b>Copiar</b> e cole aqui. Quem tiver ✅ fica marcado em verde, quem tiver ❌ é desmarcado.</p>
       <textarea id="zcTxt" class="input" placeholder="Cole aqui a lista do WhatsApp" style="min-height:180px"></textarea>
@@ -1339,7 +1353,7 @@ img { max-width: 100%; }
   function genPass() { const a = "abcdefghjkmnpqrstuvwxyz23456789"; let p = ""; for (let i = 0; i < 8; i++) p += a[Math.floor(Math.random() * a.length)]; return p; }
   function sheetColab(justCreated) {
     const list = (S.colab || []).slice().sort(sortName);
-    openSheet(`${sheetHead("Colaboradores")}
+    openSheet(`${sheetHead("Colaboradores e permissões")}
       <p style="margin:0;font-size:14px">Colaboradores entram no app com e-mail e senha e veem tudo junto com você, na hora.</p>
       ${justCreated ? `<div class="card" style="display:flex;flex-direction:column;gap:8px;background:var(--ok-bg)">
           <b>${esc(justCreated.c.name)} cadastrado!</b>
@@ -1358,6 +1372,7 @@ img { max-width: 100%; }
       <div class="list">${list.length ? list.map(c => `<div class="card" style="display:flex;flex-direction:column;gap:8px;${c.ativo === false ? "opacity:.55" : ""}">
           <div><b style="font-size:16px">${esc(c.name)}</b> <span class="pill ${c.ativo === false ? "bad" : c.papel === "leitor" ? "mute" : "ok"}">${c.ativo === false ? "bloqueado" : c.papel === "leitor" ? "só visualiza" : "edita"}</span>
             <div class="num" style="color:var(--muted);font-size:13px;word-break:break-all">${esc([c.email, c.phone].filter(Boolean).join(" · "))}</div></div>
+          ${S.isAdmin && c.ativo !== false ? `<div class="field"><span class="lbl">Pode mexer em</span><div class="chips">${AREAS.map(([a, l]) => `<button class="chip" data-cbperm="${esc(c.id)}" data-area="${a}" aria-pressed="${permDe(c)[a] === true}">${l}</button>`).join("")}</div><span style="font-size:12px;color:var(--muted)">Verde = pode mexer. Toque para ligar ou desligar. Tudo desligado = só vê.</span></div>` : ""}
           ${S.isAdmin ? `<div class="btnrow">
             <a class="btn ghost" href="${zapLink(c.phone, conviteText(c))}" target="_blank" rel="noopener">Reenviar link</a>
             <button class="btn ghost" data-cbreset="${esc(c.email)}">Mandar troca de senha</button>
@@ -1368,6 +1383,15 @@ img { max-width: 100%; }
       el.addEventListener("click", async e => {
         const rs = e.target.closest("[data-cbreset]");
         if (rs) { try { await firebase.auth().sendPasswordResetEmail(rs.dataset.cbreset); toast("E-mail de troca de senha enviado"); } catch (err) { toast("Não foi possível enviar."); } return; }
+        const pm = e.target.closest("[data-cbperm]");
+        if (pm) {
+          const c = S.colab.find(x => x.id === pm.dataset.cbperm); if (!c) return;
+          const perm = Object.assign({}, permDe(c)); perm[pm.dataset.area] = !perm[pm.dataset.area];
+          const papel = AREAS.some(([a]) => a !== "relatorio" && perm[a]) ? "editor" : "leitor";
+          pm.setAttribute("aria-pressed", String(perm[pm.dataset.area]));
+          if (await write(db => db.doc("colaboradores/" + c.id).update({ perm, papel }), "Permissão salva")) { c.perm = perm; c.papel = papel; }
+          return;
+        }
         const tg = e.target.closest("[data-cbtoggle]");
         if (tg) { const c = S.colab.find(x => x.id === tg.dataset.cbtoggle); if (c && await write(db => db.doc("colaboradores/" + c.id).update({ ativo: c.ativo === false }), c.ativo === false ? "Acesso liberado" : "Acesso bloqueado")) { c.ativo = c.ativo === false; sheetColab(); } }
       });
@@ -1495,6 +1519,7 @@ img { max-width: 100%; }
     });
   }
   function sheetDrawParams() {
+    area("times");
     let per = S.perTeam;
     openSheet(`${sheetHead("Parâmetros")}
       <div class="card stepper" style="justify-content:space-between"><span style="font-weight:600">Jogadores por time</span><span class="stepper"><button class="round" id="pMinus" aria-label="Menos">−</button><b id="pN" class="num">${per}</b><button class="round" id="pPlus" aria-label="Mais">+</button></span></div>
@@ -1630,7 +1655,8 @@ img { max-width: 100%; }
       firebase.auth().signOut(); return;
     }
     loginEl.hidden = true;
-    S.canWrite = S.isAdmin || perfil.papel !== "leitor";
+    S.perfil = perfil;
+    S.canWrite = S.pode(TAB_AREA[S.tab] || "times");
     const db = fdb; S.db = db;
     const sheetOpenFor = () => $("#sheet") != null;
     let juntou = false, migrou = false;
@@ -1671,7 +1697,7 @@ img { max-width: 100%; }
     }
     // Junta jogadores com o mesmo nome completo: fica o cadastro com mais dados e os pagamentos/avulsos/eventos passam para ele.
     async function juntaDuplicados() {
-      if (juntou || !S.canWrite) return;
+      if (juntou || !S.pode("jogadores")) return;
       const visto = new Set(); if (!S.players.some(pl => { const k = norm(pl.name); if (visto.has(k)) return true; visto.add(k); return false; })) return;
       juntou = true;
       // lê direto do servidor para não perder nenhum pagamento que ainda não chegou ao celular
@@ -1721,7 +1747,7 @@ img { max-width: 100%; }
     }, () => { S.loaded[key] = true; render(); }));
     sub(db.collection("players"), s => { S.players = s.docs.map(d => Object.assign({ id: d.id }, d.data())); }, "players");
     sub(db.collection("payments"), s => { S.payments = s.docs.map(d => Object.assign({ id: d.id }, d.data())); }, "payments");
-    sub(db.collection("colaboradores"), s => { S.colab = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); }, "colab");
+    sub(db.collection("colaboradores"), s => { S.colab = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); const eu = S.colab.find(c => c.id === u.uid); if (eu) S.perfil = eu; }, "colab");
     unsubs.push(db.doc("presenca/dia").onSnapshot(s => {
       const d = s.exists ? s.data() : null;
       if (d && d.date === todayISO()) { S.present = new Set(d.ids || []); S.removed = new Set(d.removed || []); store.set("day", { date: d.date, ids: d.ids || [], removed: d.removed || [] }); if (!$("#sheet") && S.tab === "times") render(); }
@@ -1742,7 +1768,7 @@ img { max-width: 100%; }
       offJogo = db.collection("confirma/" + j.id + "/r").onSnapshot(async q => {
         const rs = q.docs.map(d => Object.assign({ id: d.id }, d.data()));
         S.confResp = { vai: rs.filter(r => r.s === "vai").length, nao: rs.filter(r => r.s === "nao").length, sem: rs.filter(r => !r.s).length };
-        if (S.canWrite && j.date === todayISO()) {
+        if (S.pode("times") && j.date === todayISO()) {
           let mudou = false;
           for (const r of rs) {
             if (!r.s || S.confVisto[r.id] === r.s) continue;
@@ -1761,7 +1787,7 @@ img { max-width: 100%; }
     const offEv = {};
     unsubs.push(() => Object.values(offEv).forEach(f => f()));
     S.ouvirEventos = () => {
-      if (!S.canWrite) return;
+      if (!S.pode("eventos")) return;
       S.events.filter(ev => ev.confirma && !offEv[ev.confirma]).forEach(ev => {
         const cid = ev.confirma, evId = ev.id;
         offEv[cid] = db.collection("confirma/" + cid + "/r").onSnapshot(q => {
