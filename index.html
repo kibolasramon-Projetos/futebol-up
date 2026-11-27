@@ -299,7 +299,7 @@ img { max-width: 100%; }
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="config.js?v=202611061846"></script>
+<script src="config.js?v=202611271413"></script>
 <script>
 (function () {
   "use strict";
@@ -339,7 +339,7 @@ img { max-width: 100%; }
   }
   applyTheme(store.get("tema", "verde"));
   // Atualização automática: ao abrir ou voltar ao app, confere se há versão nova no site e recarrega.
-  const VERSAO = "202611061846";
+  const VERSAO = "202611271413";
   async function checaVersao() {
     try {
       const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
@@ -997,9 +997,9 @@ img { max-width: 100%; }
     const ev = S.events.find(e => e.id === evId); if (!ev) return;
     const people = ev.people || {}, c = cfg();
     const txt = `🍖 *${ev.name}* — ${fmtDate(ev.date)}\n` + (ev.price ? `Valor: ${brl(ev.price)} por pessoa\n` : "") +
-      `\nVai participar? Copie a lista, coloque ✅ no seu nome (ou ❌ se não vai) e mande de volta no grupo.\n\n` +
-      evLista(ev).map((p, i) => `${i + 1}. ${p.name}${people[p.id] && people[p.id].vai ? " ✅" : ""}`).join("\n") +
-      `\n\nVai levar alguém? Escreva o nome no fim da lista com ✅` + (ev.price ? pixText(c) : "");
+      `\nVai participar? Copie a lista e troque o ⬜ do seu nome por ✅ se vai ou ❌ se não vai. Depois mande de volta no grupo.\n\n` +
+      evLista(ev).map((p, i) => `${i + 1}. ${people[p.id] && people[p.id].vai ? "✅" : "⬜"} ${p.name}`).join("\n") +
+      `\n\nVai levar alguém? Escreva no fim da lista: ✅ Nome` + (ev.price ? pixText(c) : "");
     openSheet(`${sheetHead("Presença: " + ev.name)}
       <p style="margin:0;font-size:14px">Mande no grupo. Cada pessoa marca ✅ ou ❌ no nome e devolve. Depois cole a última lista em <b>Colar respostas</b>.</p>
       <textarea id="ezTxt" class="input" readonly style="min-height:220px">${esc(txt)}</textarea>
@@ -1139,19 +1139,20 @@ img { max-width: 100%; }
   }
   const OKMARK = /✅|✔|☑|🟢|👍/;
   const NOMARK = /❌|✖|🔴|👎/;
+  const BOX = /⬜|⬛|◻|◽|☐|▢|□|🔲|🔳/g; // quadradinho em branco = ainda não respondeu
+  const XMARK = /^\s*\[?\s*[xX]\s*\]?\s+/; // "x" no lugar do quadradinho = não vai
   function zapText() {
     const c = cfg(), g = nextGame();
     const act = S.players.filter(p => p.active !== false).sort(byPrio);
-    const line = (p, i) => `${i + 1}. ${p.name}${S.present.has(p.id) ? " ✅" : ""}`;
+    const line = (p, i) => `${i + 1}. ${S.present.has(p.id) ? "✅" : "⬜"} ${p.name}`;
     const adultos = act.filter(p => prio(p).g < 2), av = act.filter(p => prio(p).g === 2), kids = act.filter(p => prio(p).g === 3);
     let n = 0; const block = arr => arr.map(p => line(p, n++)).join("\n");
     return `⚽ *${c.grupo}* — ${DIAS[g.getDay()]} ${pad(g.getDate())}/${pad(g.getMonth() + 1)}\n` +
-      `Quem vai jogar: copie a lista, coloque ✅ no seu nome e mande de volta no grupo.\n` +
-      `Quem não vai, coloque ❌.\n\n` +
+      `Copie a lista e troque o ⬜ do seu nome por ✅ se vai jogar ou ❌ se não vai. Depois mande de volta no grupo.\n\n` +
       `*Mensalistas*\n${block(adultos)}` +
       (av.length ? `\n\n*Avulsos* (${brl(c.avulso)} por jogo)\n${block(av)}` : "") +
       (kids.length ? `\n\n*Crianças*\n${block(kids)}` : "") +
-      `\n\nConvidado? Escreva o nome no fim da lista com ✅` + pixText(c);
+      `\n\nConvidado? Escreva no fim da lista: ✅ Nome` + pixText(c);
   }
   function sheetZapLista() {
     const txt = zapText();
@@ -1166,13 +1167,15 @@ img { max-width: 100%; }
     const act = lista || S.players.filter(p => p.active !== false);
     const found = [], out = [], unknown = [];
     text.split(/\r?\n/).forEach(raw => {
-      const ok = OKMARK.test(raw), no = NOMARK.test(raw);
+      const semNum = raw.replace(BOX, " ").replace(/^\s*\d+\s*[.)\-:]?\s*/, "");
+      const ok = OKMARK.test(semNum), no = !ok && (NOMARK.test(semNum) || XMARK.test(semNum));
       if (!ok && !no) return;
-      const nm = norm(raw.replace(OKMARK, " ").replace(NOMARK, " ").replace(/^\s*\d+\s*[.)\-:]?\s*/, ""));
+      const limpo = semNum.replace(OKMARK, " ").replace(NOMARK, " ").replace(XMARK, "");
+      const nm = norm(limpo);
       if (!nm) return;
       let p = act.find(x => norm(x.name) === nm) || act.find(x => norm(x.name).startsWith(nm + " ") || nm.startsWith(norm(x.name) + " "));
       if (!p) { const cand = act.filter(x => norm(x.name).split(" ")[0] === nm.split(" ")[0]); if (cand.length === 1) p = cand[0]; }
-      if (p) (ok ? found : out).push(p); else if (ok) unknown.push(raw.replace(OKMARK, "").replace(/^\s*\d+\s*[.)\-:]?\s*/, "").trim());
+      if (p) (ok ? found : out).push(p); else if (ok) unknown.push(limpo.replace(/\s+/g, " ").trim());
     });
     return { found: [...new Set(found)], out: [...new Set(out)].filter(p => !found.includes(p)), unknown };
   }
