@@ -299,7 +299,7 @@ img { max-width: 100%; }
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="config.js?v=202611271413"></script>
+<script src="config.js?v=202611271437"></script>
 <script>
 (function () {
   "use strict";
@@ -339,7 +339,7 @@ img { max-width: 100%; }
   }
   applyTheme(store.get("tema", "verde"));
   // Atualização automática: ao abrir ou voltar ao app, confere se há versão nova no site e recarrega.
-  const VERSAO = "202611271413";
+  const VERSAO = "202611271437";
   async function checaVersao() {
     try {
       const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
@@ -616,7 +616,9 @@ img { max-width: 100%; }
     return `
       ${S.canWrite && avPres ? `<button class="btn ghost block" data-act="newAvulso">${ICON.plus}Cobrar ${brl(cfg().avulso)} dos ${avPres} avulsos de hoje</button>` : ""}
       ${last ? `<button class="btn accent block" data-act="showLast">Ver último sorteio · ${esc(S.sorteio.label || "")}</button>` : ""}
-      <div class="btnrow"><button class="btn primary" data-act="zapLista">${ICON.copy}Enviar lista no WhatsApp</button><button class="btn ghost" data-act="zapColar">${ICON.check}Colar confirmações</button></div>
+      ${S.canWrite ? `<button class="btn primary block" data-act="linkJogo">📲 Enviar link para confirmar presença</button>` : ""}
+      ${S.confJogo && S.confJogo.date >= todayISO() && S.confResp ? `<div class="card" style="font-size:14px">Respostas pelo link: <b class="m-in">${S.confResp.vai} vão</b> · <b class="m-out">${S.confResp.nao} não vão</b> · ${S.confResp.sem} sem resposta</div>` : ""}
+      <div class="btnrow"><button class="btn ghost" data-act="zapLista">${ICON.copy}Lista para copiar</button><button class="btn ghost" data-act="zapColar">${ICON.check}Colar confirmações</button></div>
       <div class="card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="flex:1 1 200px;font-size:14px">Quem pagou a mensalidade já entra marcado. Se alguém faltar, desmarque. Avulsos e crianças ficam no fim da fila.</div>
         <button class="btn ghost" style="min-height:38px;padding:6px 14px" data-act="${n ? "none" : "all"}">${n ? "Desmarcar todos" : "Marcar todos"}</button></div>
       ${buscaHtml("Buscar jogador")}
@@ -918,7 +920,8 @@ img { max-width: 100%; }
         ${S.canWrite ? `<div style="display:flex;gap:8px;align-items:end"><div class="field" style="flex:1;margin:0"><label for="evPreco">Valor por pessoa</label><input id="evPreco" class="input num" inputmode="decimal" value="${String(Number(ev.price) || 0).replace(".", ",")}"></div><button class="btn primary" id="evPrecoSave">Salvar valor</button></div>
         ${sugestao && sugestao !== Number(ev.price) ? `<button class="btn ghost block" id="evUsaSug">Usar ${brl(sugestao)} por pessoa</button>` : ""}` : ""}
       </div>
-      <div class="btnrow"><button class="btn primary" id="evZap">${ICON.copy}Lista no WhatsApp</button>${S.canWrite ? `<button class="btn ghost" id="evColar">${ICON.check}Colar respostas</button>` : ""}</div>
+      ${S.canWrite ? `<button class="btn primary block" id="evLink">📲 Enviar link para confirmar presença</button>` : ""}
+      <div class="btnrow"><button class="btn ghost" id="evZap">${ICON.copy}Lista para copiar</button>${S.canWrite ? `<button class="btn ghost" id="evColar">${ICON.check}Colar respostas</button>` : ""}</div>
       <div class="btnrow"><button class="btn ghost" id="evCopy">${ICON.copy}Cobrança</button>${S.canWrite ? `<button class="btn ghost" id="evAdd">${ICON.plus}Adicionar pessoa</button>` : ""}</div>
       <textarea id="evTxt" class="input" readonly hidden></textarea>
       <div id="evAddBox" hidden class="field">
@@ -949,6 +952,7 @@ img { max-width: 100%; }
       };
       const add = $("#evAdd", el); if (add) add.onclick = () => { const b = $("#evAddBox", el); b.hidden = !b.hidden; };
       $("#evZap", el).onclick = () => sheetEventZap(ev.id);
+      const lk = $("#evLink", el); if (lk) lk.onclick = () => linkEvento(ev);
       const money = v => parseFloat(String(v || "0").replace(/\s|R\$/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")) || 0;
       const setPreco = async v => { if (await save({ price: v }, "Valor por pessoa: " + brl(v))) reopen(); };
       const gAdd = $("#gAdd", el);
@@ -1125,6 +1129,53 @@ img { max-width: 100%; }
   // ---------- lista de confirmação no WhatsApp ----------
   const DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
   function nextGame() { const d = new Date(); const alvo = Number(cfg().diaJogo ?? 5); while (d.getDay() !== alvo) d.setDate(d.getDate() + 1); return d; }
+  // ---------- confirmação pelo link (página confirmar.html, sem login) ----------
+  const SITE = location.origin + location.pathname.replace(/[^/]*$/, "");
+  const linkConfirma = id => SITE + "confirmar.html?c=" + id;
+  // cria (ou completa) a lista pública só com nomes e respostas; nada de telefone, valores ou pagamentos
+  async function abrirConfirma(db, idAtual, prefixo, titulo, sub, pessoas) {
+    const id = idAtual || prefixo + "-" + Math.random().toString(36).slice(2, 10);
+    const ja = idAtual ? (await db.collection("confirma/" + id + "/r").get()).docs.map(d => d.id) : [];
+    const b = db.batch();
+    b.set(db.doc("confirma/" + id), { titulo, sub, aberto: true, criado: new Date().toISOString() });
+    pessoas.forEach((p, i) => { if (!ja.includes(p.id)) b.set(db.doc("confirma/" + id + "/r/" + p.id), { n: p.name, s: p.s || "", o: i, grupo: p.grupo || "" }); });
+    await b.commit();
+    return id;
+  }
+  function sheetLink(titulo, id, extra) {
+    const url = linkConfirma(id);
+    const txt = `${titulo}\n\nConfirme sua presença: abra o link, toque no seu nome e escolha *✅ Vou* ou *❌ Não vou* 👇\n${url}` + (extra || "");
+    openSheet(`${sheetHead("Link de confirmação")}
+      <p style="margin:0;font-size:15px">Mande no grupo. Cada um abre o link, toca no próprio nome e escolhe <b>✅ Vou</b> ou <b>❌ Não vou</b>. As respostas aparecem aqui sozinhas.</p>
+      <textarea id="lkTxt" class="input" readonly style="min-height:150px">${esc(txt)}</textarea>
+      <div class="btnrow"><a class="btn primary" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Abrir no WhatsApp</a><button class="btn ghost" id="lkCopy">${ICON.copy}Copiar</button></div>
+      <a class="btn ghost block" href="${esc(url)}" target="_blank" rel="noopener">Ver a página de confirmação</a>
+      <p style="margin:0;font-size:13px;color:var(--muted)">Atenção: quem tiver o link consegue marcar qualquer nome da lista. Se alguém marcar errado, é só corrigir aqui no app.</p>`, el => {
+      $("#lkCopy", el).onclick = () => copyText(txt, $("#lkTxt", el));
+    });
+  }
+  async function linkJogo() {
+    const g = nextGame(), date = `${g.getFullYear()}-${pad(g.getMonth() + 1)}-${pad(g.getDate())}`, c = cfg();
+    const atual = S.confJogo && S.confJogo.date === date ? S.confJogo.id : null;
+    const GR = ["Mensalistas", "Mensalistas", "Avulsos", "Crianças"];
+    const act = S.players.filter(p => p.active !== false).sort(byPrio).map(p => ({ id: p.id, name: p.name, grupo: GR[prio(p).g], s: date === todayISO() && S.present.has(p.id) ? "vai" : date === todayISO() && S.removed.has(p.id) ? "nao" : "" }));
+    let id = null;
+    const ok = await write(async db => {
+      id = await abrirConfirma(db, atual, "jogo-" + date, `⚽ ${c.grupo}`, `${DIAS[g.getDay()]} ${pad(g.getDate())}/${pad(g.getMonth() + 1)} · quem vai jogar?`, act);
+      await db.doc("config/confirma").set({ jogo: { date, id } }, { merge: true });
+    });
+    if (ok && id) sheetLink(`⚽ *${c.grupo}* — ${DIAS[g.getDay()]} ${pad(g.getDate())}/${pad(g.getMonth() + 1)}`, id, pixText(c));
+  }
+  async function linkEvento(ev) {
+    const people = ev.people || {};
+    const pl = S.players.filter(p => p.active !== false || people[p.id]).sort(sortName).map(p => ({ id: p.id, name: p.name, s: people[p.id] && people[p.id].vai ? "vai" : "" }));
+    let id = null;
+    const ok = await write(async db => {
+      id = await abrirConfirma(db, ev.confirma || null, "ev", `🍖 ${ev.name}`, `${fmtDate(ev.date)}${ev.price ? " · " + brl(ev.price) + " por pessoa" : ""} · vai participar?`, pl);
+      if (ev.confirma !== id) await db.doc("events/" + ev.id).update({ confirma: id });
+    });
+    if (ok && id) sheetLink(`🍖 *${ev.name}* — ${fmtDate(ev.date)}` + (ev.price ? `\nValor: ${brl(ev.price)} por pessoa` : ""), id, ev.price ? pixText(cfg()) : "");
+  }
   const norm = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
   // Visitante vira cadastro de avulso (sem repetir nome completo) e já entra na lista dos Times.
   async function garanteAvulso(db, nome, trazidoPor = "") {
@@ -1444,7 +1495,12 @@ img { max-width: 100%; }
     if (d.edit) return S.canWrite ? sheetPlayer(d.edit) : null;
     if (d.event) return sheetEvent(d.event);
     if (d.filter) { S.filter = d.filter; return render(); }
-    if (d.present) { if (S.present.has(d.present)) { S.present.delete(d.present); S.removed.add(d.present); } else { S.present.add(d.present); S.removed.delete(d.present); } saveDay(); return render(); }
+    if (d.present) {
+      if (S.present.has(d.present)) { S.present.delete(d.present); S.removed.add(d.present); } else { S.present.add(d.present); S.removed.delete(d.present); }
+      saveDay();
+      if (S.db && S.canWrite && S.confJogo && S.confJogo.date === todayISO()) { const sv = S.present.has(d.present) ? "vai" : "nao"; S.confVisto[d.present] = sv; S.db.doc("confirma/" + S.confJogo.id + "/r/" + d.present).update({ s: sv, t: new Date().toISOString() }).catch(() => {}); }
+      return render();
+    }
     switch (d.act) {
       case "prev": S.month = addMonth(S.month, -1); return render();
       case "next": S.month = addMonth(S.month, 1); return render();
@@ -1457,6 +1513,7 @@ img { max-width: 100%; }
       case "showLast": return sheetTeams(S.sorteio);
       case "zapLista": return sheetZapLista();
       case "zapColar": return sheetZapColar();
+      case "linkJogo": return linkJogo();
       case "all": S.players.filter(p => p.active !== false).forEach(p => S.present.add(p.id)); S.removed.clear(); saveDay(); return render();
       case "none": S.present.forEach(id => S.removed.add(id)); S.present.clear(); saveDay(); return render();
     }
@@ -1600,8 +1657,55 @@ img { max-width: 100%; }
     }, () => {}));
     sub(db.collection("avulsos"), s => { S.avulsos = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); }, "avulsos");
     sub(db.collection("jogos"), s => { S.jogos = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); }, "jogos");
-    sub(db.collection("events"), s => { S.events = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); }, "events");
+    sub(db.collection("events"), s => { S.events = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); if (S.ouvirEventos) S.ouvirEventos(); }, "events");
     sub(db.doc("config/main"), s => { S.settings = s.exists ? s.data() : null; if (S.settings && S.settings.tema) applyTheme(S.settings.tema); }, "settings");
+    // respostas do link de confirmação do jogo
+    let offJogo = null;
+    S.confVisto = {};
+    unsubs.push(db.doc("config/confirma").onSnapshot(s => {
+      const j = s.exists ? (s.data().jogo || null) : null;
+      if (offJogo && (!j || !S.confJogo || j.id !== S.confJogo.id)) { offJogo(); offJogo = null; S.confResp = null; S.confVisto = {}; }
+      S.confJogo = j;
+      if (!j || j.date < todayISO() || offJogo) return;
+      offJogo = db.collection("confirma/" + j.id + "/r").onSnapshot(async q => {
+        const rs = q.docs.map(d => Object.assign({ id: d.id }, d.data()));
+        S.confResp = { vai: rs.filter(r => r.s === "vai").length, nao: rs.filter(r => r.s === "nao").length, sem: rs.filter(r => !r.s).length };
+        if (S.canWrite && j.date === todayISO()) {
+          let mudou = false;
+          for (const r of rs) {
+            if (!r.s || S.confVisto[r.id] === r.s) continue;
+            S.confVisto[r.id] = r.s; mudou = true;
+            let pid = r.id;
+            if (r.g) { if (r.s !== "vai") continue; try { pid = await garanteAvulso(db, r.n); } catch (e) { continue; } if (!pid) continue; }
+            if (r.s === "vai") { S.present.add(pid); S.removed.delete(pid); } else { S.present.delete(pid); S.removed.add(pid); }
+          }
+          if (mudou) saveDay();
+        }
+        if (!sheetOpenFor() && S.tab === "times") render();
+      }, () => {});
+    }, () => {}));
+    unsubs.push(() => { if (offJogo) offJogo(); });
+    // respostas dos links dos eventos
+    const offEv = {};
+    unsubs.push(() => Object.values(offEv).forEach(f => f()));
+    S.ouvirEventos = () => {
+      if (!S.canWrite) return;
+      S.events.filter(ev => ev.confirma && !offEv[ev.confirma]).forEach(ev => {
+        const cid = ev.confirma, evId = ev.id;
+        offEv[cid] = db.collection("confirma/" + cid + "/r").onSnapshot(q => {
+          const cur = S.events.find(x => x.id === evId); if (!cur) return;
+          const np = Object.assign({}, cur.people || {}); let mudou = false;
+          q.docs.forEach(d => {
+            const r = d.data(); if (!r.s) return;
+            const key = r.g ? Object.keys(np).find(k => np[k].guest && norm(np[k].guest) === norm(r.n)) || "g_" + d.id.replace(/^g_/, "") : d.id;
+            const x = np[key];
+            if (r.s === "vai") { if (!x || !x.vai) { np[key] = Object.assign({ paid: false }, x || {}, r.g ? { guest: r.n } : {}, { vai: true }); mudou = true; } }
+            else if (x) { if (x.paid) { if (x.vai !== false) { np[key] = Object.assign({}, x, { vai: false }); mudou = true; } } else { delete np[key]; mudou = true; } }
+          });
+          if (mudou) db.doc("events/" + evId).update({ people: np }).catch(() => {});
+        }, () => {});
+      });
+    };
     unsubs.push(db.doc("sorteio/atual").onSnapshot(s => { S.sorteio = s.exists ? s.data() : null; if (!sheetOpenFor() && S.tab === "times") render(); }, () => {}));
   });
   // re-render ao fechar folha (dados podem ter mudado)

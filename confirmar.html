@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f5a32">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Confirmar presença</title>
+<link rel="preconnect" href="https://www.gstatic.com">
+<link rel="preconnect" href="https://firestore.googleapis.com">
+<style>
+:root { --grass: #0f5a32; --bg: #eef3ef; --card: #fff; --fg: #142019; --muted: #5d6e64; --line: #d7e2da; --ok: #157a3c; --ok-bg: #dcf2e3; --bad: #b3261e; --bad-bg: #fbe1de; --soft: #e1ede5; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0d1611; --card: #16221b; --fg: #e6efe9; --muted: #93a69a; --line: #26362c; --ok: #6fd795; --ok-bg: #173a24; --bad: #ff8a80; --bad-bg: #3f1b18; --soft: #1d2d23; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-tap-highlight-color: transparent; }
+header { background: var(--grass); color: #fff; padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px 16px; display: flex; gap: 12px; align-items: center; }
+header img { width: 44px; height: 44px; border-radius: 50%; background: #000; flex: none; }
+header h1 { margin: 0; font-size: 20px; line-height: 1.15; }
+header p { margin: 2px 0 0; font-size: 14px; opacity: .85; }
+main { max-width: 560px; margin: 0 auto; padding: 14px 16px 40px; display: flex; flex-direction: column; gap: 10px; }
+.help { font-size: 15px; color: var(--muted); margin: 0; }
+.count { display: flex; gap: 8px; }
+.count span { flex: 1; text-align: center; background: var(--card); border-radius: 12px; padding: 8px; font-size: 13px; color: var(--muted); }
+.count b { display: block; font-size: 22px; color: var(--fg); }
+input.busca, input.nome { width: 100%; font: inherit; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+.sec { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin: 8px 2px 0; }
+.p { background: var(--card); border-radius: 14px; border: 2px solid transparent; overflow: hidden; }
+.p .row { display: flex; align-items: center; gap: 10px; padding: 12px; cursor: pointer; }
+.p.vai { border-color: var(--ok); background: var(--ok-bg); }
+.p.nao { border-color: var(--bad); background: var(--bad-bg); }
+.p .n { flex: 1; min-width: 0; font-weight: 600; font-size: 17px; }
+.p .st { font-size: 28px; width: 36px; text-align: center; flex: none; }
+.p .acoes { display: flex; gap: 8px; padding: 0 12px 12px; }
+.p .acoes button { flex: 1; font: inherit; font-size: 18px; font-weight: 800; border: 0; border-radius: 12px; padding: 14px 8px; cursor: pointer; }
+.b-vai { background: #1f9d55; color: #fff; }
+.b-nao { background: #c62828; color: #fff; }
+.b-des { background: var(--soft); color: var(--fg); flex: 0 0 auto !important; font-size: 15px !important; }
+.add { display: flex; gap: 8px; }
+.add button { font: inherit; font-weight: 700; border: 0; border-radius: 12px; padding: 0 16px; background: var(--grass); color: #fff; }
+.msg { background: var(--card); border-radius: 14px; padding: 16px; text-align: center; }
+.toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); transform: translateX(-50%); background: #142019; color: #fff; padding: 10px 16px; border-radius: 99px; font-size: 15px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; text-align: center; }
+.toast.on { opacity: 1; }
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><div><h1 id="tit">Confirmar presença</h1><p id="sub">Carregando…</p></div></header>
+<main id="m"><div class="msg">Carregando a lista…</div></main>
+<div class="toast" id="toast"></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="config.js"></script>
+<script>
+(function () {
+  "use strict";
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const norm = t => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const toast = t => { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove("on"), 2200); };
+  const id = new URLSearchParams(location.search).get("c");
+  const fim = t => { $("#m").innerHTML = `<div class="msg">${t}</div>`; $("#sub").textContent = ""; };
+  if (!id) return fim("Link incompleto. Peça o link de novo no grupo.");
+  firebase.initializeApp(window.FIREBASE_CONFIG);
+  const db = firebase.firestore();
+  const ref = db.doc("confirma/" + id);
+  let info = null, gente = [], q = "", aberto = null;
+  const desenha = () => {
+    if (!info) return;
+    const vai = gente.filter(p => p.s === "vai").length, nao = gente.filter(p => p.s === "nao").length;
+    const lista = gente.filter(p => !q || norm(p.n).includes(norm(q)));
+    const grupos = {}; lista.forEach(p => { const g = p.g ? "Convidados" : (p.grupo || ""); (grupos[g] = grupos[g] || []).push(p); });
+    const linha = p => `<div class="p ${p.s}" data-id="${esc(p.id)}"><div class="row" data-abre><span class="st">${p.s === "vai" ? "✅" : p.s === "nao" ? "❌" : "⬜"}</span><span class="n">${esc(p.n)}</span></div>${info.aberto && aberto === p.id ? `<div class="acoes"><button class="b-vai" data-s="vai">✅ Vou</button><button class="b-nao" data-s="nao">❌ Não vou</button>${p.s ? `<button class="b-des" data-s="">Desfazer</button>` : ""}</div>` : ""}</div>`;
+    const foco = document.activeElement && document.activeElement.id;
+    $("#m").innerHTML = `
+      <p class="help">${info.aberto ? "Toque no seu nome e escolha <b>✅ Vou</b> ou <b>❌ Não vou</b>. Pode mudar quando quiser." : "A confirmação foi encerrada."}</p>
+      <div class="count"><span><b>${vai}</b>vão</span><span><b>${nao}</b>não vão</span><span><b>${gente.length - vai - nao}</b>sem resposta</span></div>
+      <input class="busca" id="q" placeholder="Procurar meu nome" value="${esc(q)}" autocomplete="off" type="search">
+      ${Object.keys(grupos).map(g => (g ? `<div class="sec">${esc(g)}</div>` : "") + grupos[g].map(linha).join("")).join("") || '<div class="msg">Nenhum nome encontrado.</div>'}
+      ${info.aberto ? `<div class="sec">Vai levar alguém ou seu nome não está na lista?</div>
+      <div class="add"><input class="nome" id="gn" placeholder="Nome completo" autocomplete="off" maxlength="60"><button id="ga">Incluir</button></div>` : ""}`;
+    if (foco === "q") { const i = $("#q"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  };
+  document.addEventListener("input", e => { if (e.target.id === "q") { q = e.target.value; desenha(); } });
+  document.addEventListener("click", async e => {
+    const ab = e.target.closest("[data-abre]");
+    if (ab) { const pid = ab.closest("[data-id]").dataset.id; aberto = aberto === pid ? null : pid; desenha(); return; }
+    const b = e.target.closest("[data-s]");
+    if (b) {
+      const pid = b.closest("[data-id]").dataset.id, p = gente.find(x => x.id === pid); if (!p) return;
+      const s = b.dataset.s; aberto = null; p.s = s; desenha();
+      try { await ref.collection("r").doc(pid).update({ s, t: new Date().toISOString() }); toast(s === "vai" ? `✅ ${p.n} vai` : s === "nao" ? `❌ ${p.n} não vai` : "Resposta apagada"); }
+      catch (x) { toast("Não foi possível salvar. Tente de novo."); }
+      return;
+    }
+    if (e.target.id === "ga") {
+      const n = $("#gn").value.trim().replace(/\s+/g, " ");
+      if (n.length < 2) { toast("Escreva o nome."); return; }
+      if (gente.some(p => norm(p.n) === norm(n))) { toast("Esse nome já está na lista. Procure e toque em Vou."); return; }
+      const gid = "g_" + Math.random().toString(36).slice(2, 10);
+      try { await ref.collection("r").doc(gid).set({ n, s: "vai", g: true, t: new Date().toISOString() }); $("#gn").value = ""; toast(`✅ ${n} incluído`); }
+      catch (x) { toast("Não foi possível incluir. Tente de novo."); }
+    }
+  });
+  ref.onSnapshot(s => {
+    if (!s.exists) return fim("Esta lista não existe mais. Peça o link novo no grupo.");
+    info = s.data(); $("#tit").textContent = info.titulo || "Confirmar presença"; $("#sub").textContent = info.sub || ""; document.title = info.titulo || document.title; desenha();
+  }, () => fim("Não foi possível abrir a lista agora. Tente de novo mais tarde."));
+  ref.collection("r").onSnapshot(s => {
+    gente = s.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => (a.o ?? 999) - (b.o ?? 999) || norm(a.n).localeCompare(norm(b.n)));
+    desenha();
+  }, () => {});
+})();
+</script>
+</body>
+</html>

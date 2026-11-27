@@ -9,6 +9,19 @@ service cloud.firestore {
       allow read: if membro() || (request.auth != null && request.auth.uid == uid);
       allow write: if adm();
     }
+    // Página pública de confirmação (confirmar.html): qualquer pessoa com o link vê os nomes e marca Vou/Não vou.
+    // Só dá para mudar a resposta (s) e incluir convidado; não dá para apagar nem renomear ninguém.
+    match /confirma/{id} {
+      allow get: if true;
+      match /r/{pid} {
+        function aberta() { return get(/databases/$(database)/documents/confirma/$(id)).data.aberto == true; }
+        allow read: if true;
+        allow update: if aberta() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['s', 't']) && request.resource.data.s in ['vai', 'nao', ''];
+        allow create: if aberta() && pid.matches('g_[a-z0-9]{4,20}') && request.resource.data.keys().hasOnly(['n', 's', 'g', 't'])
+          && request.resource.data.n is string && request.resource.data.n.size() > 1 && request.resource.data.n.size() <= 60
+          && request.resource.data.s == 'vai' && request.resource.data.g == true;
+      }
+    }
     match /{col}/{doc=**} {
       allow read: if col != 'colaboradores' && membro();
       allow write: if col != 'colaboradores' && edita();
