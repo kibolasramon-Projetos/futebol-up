@@ -95,10 +95,10 @@ nav.tabs {
   background: var(--grass); border-top: 0; box-shadow: 0 -2px 12px rgba(0,0,0,.18);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px);
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(5, 1fr);
 }
-nav.tabs button { background: none; border: 0; padding: 8px 4px 10px; display: flex; flex-direction: column; align-items: center; gap: 4px; color: rgba(255,255,255,.82); font-size: 14px; font-weight: 800; letter-spacing: .2px; }
-nav.tabs button svg { width: 28px; height: 28px; padding: 3px 14px; box-sizing: content-box; border-radius: 99px; }
+nav.tabs button { background: none; border: 0; padding: 8px 4px 10px; display: flex; flex-direction: column; align-items: center; gap: 4px; color: rgba(255,255,255,.82); font-size: 13px; font-weight: 800; letter-spacing: 0; white-space: nowrap; }
+nav.tabs button svg { width: 26px; height: 26px; padding: 3px 12px; box-sizing: content-box; border-radius: 99px; }
 nav.tabs button[aria-selected="true"] { color: var(--accent); }
 nav.tabs button[aria-selected="true"] svg { background: rgba(255,255,255,.16); }
 .m-in.m-in { color: #0b4fc4; font-weight: 800; font-size: 15px; }
@@ -294,12 +294,14 @@ img { max-width: 100%; }
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Eventos</button>
   <button role="tab" data-tab="times" aria-selected="false">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 7l4.5 3.3-1.7 5.2H9.2L7.5 10.3z"/><path d="M12 2v5M21.5 9l-5 1.3M18 20l-3.2-4.5M6 20l3.2-4.5M2.5 9l5 1.3"/></svg>Times</button>
+  <button role="tab" data-tab="msg" aria-selected="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.5L3 21l2-5.6A8.4 8.4 0 1 1 21 11.5z"/></svg>Mensagens</button>
 </nav>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="config.js?v=202611271437"></script>
+<script src="config.js?v=202611271444"></script>
 <script>
 (function () {
   "use strict";
@@ -339,7 +341,7 @@ img { max-width: 100%; }
   }
   applyTheme(store.get("tema", "verde"));
   // Atualização automática: ao abrir ou voltar ao app, confere se há versão nova no site e recarrega.
-  const VERSAO = "202611271437";
+  const VERSAO = "202611271444";
   async function checaVersao() {
     try {
       const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
@@ -369,7 +371,7 @@ img { max-width: 100%; }
   const S = {
     tab: store.get("tab", "caixa"),
     month: monthKey(new Date()),
-    players: [], payments: [], events: [], avulsos: [], colab: [], jogos: [],
+    players: [], payments: [], events: [], avulsos: [], colab: [], jogos: [], mensagens: [],
     settings: null, sorteio: null,
     loaded: { players: false, payments: false, events: false, settings: false },
     canWrite: true, db: null, offline: false,
@@ -377,7 +379,7 @@ img { max-width: 100%; }
     perTeam: store.get("perTeam", 6), useSkill: store.get("useSkill", true), usePos: store.get("usePos", true),
     filter: "todos", q: ""
   };
-  const cfg = () => Object.assign({ quadra: 0, mensalidade: 0, avulso: 15, vencimento: 10, pix: "", pixTipo: "Celular", banco: "", titular: "", grupo: "Futebol de Sexta", coletes: "Amarelo, Verde, Vermelho, Preto, Lilás" }, S.settings || {});
+  const cfg = () => Object.assign({ quadra: 0, mensalidade: 0, avulso: 15, vencimento: 10, pix: "", pixTipo: "Celular", banco: "", titular: "", grupo: "Futebol de Sexta", coletes: "Amarelo, Verde, Vermelho, Preto, Lilás", lembreteAntes: 3 }, S.settings || {});
   const PIXT = { "CPF": ["000.000.000-00", "numeric"], "E-mail": ["nome@email.com", "email"], "Celular": ["(00) 00000-0000", "tel"], "Aleatória": ["chave aleatória", "text"] };
   const pixText = c => c.pix ? `\n💠 *Pix (${c.pixTipo})*: ${c.pix}\n` + (c.titular ? `Nome: ${c.titular}\n` : "") + (c.banco ? `Banco: ${c.banco}\n` : "") : "";
   // presença vale só para o dia do jogo; no dia seguinte começa de novo
@@ -476,6 +478,7 @@ img { max-width: 100%; }
     if (S.tab === "caixa") v.innerHTML = viewCaixa();
     else if (S.tab === "jogadores") v.innerHTML = viewJogadores();
     else if (S.tab === "eventos") v.innerHTML = viewEventos();
+    else if (S.tab === "msg") v.innerHTML = viewMensagens();
     else v.innerHTML = viewTimes(fab);
     if (!S.db) v.insertAdjacentHTML("afterbegin", `<div class="banner">Sem conexão com o banco de dados.</div>`);
     else if (!S.canWrite) v.insertAdjacentHTML("afterbegin", `<div class="banner">Você está no modo só visualizar. Peça ao organizador para liberar edição.</div>`);
@@ -711,7 +714,7 @@ img { max-width: 100%; }
     const others = S.players.filter(x => !p || x.id !== p.id).sort(sortName);
     openSheet(`${sheetHead(p ? "Editar jogador" : "Novo jogador")}
       <div class="field"><label for="plName">Nome</label><input id="plName" class="input" placeholder="Ex: Pedro" value="${esc(d.name)}" autocomplete="off"></div>
-      <div class="field"><label for="plPhone">Telefone / WhatsApp</label><input id="plPhone" class="input num" type="tel" inputmode="tel" placeholder="(00) 00000-0000" value="${esc(d.phone)}" autocomplete="off"></div>
+      <div class="field"><label for="plPhone">Telefone / WhatsApp <span style="font-weight:500;text-transform:none;letter-spacing:0">· usado para cobrar e avisar pelo WhatsApp</span></label><input id="plPhone" class="input num" type="tel" inputmode="tel" placeholder="(00) 00000-0000" value="${esc(d.phone)}" autocomplete="off"></div>
       <div class="field"><span class="lbl">Categoria</span>${seg("plCat", [["adulto", "Adulto"], ["crianca", "Criança"]], d.crianca ? "crianca" : "adulto")}</div>
       <div class="field"><span class="lbl">Como paga</span>${seg("plTipo", [["mensal", "Mensalista"], ["avulso", "Avulso (por jogo)"]], d.mensalista === false ? "avulso" : "mensal")}</div>
       <div class="field" id="plDesdeBox" ${d.mensalista === false ? "hidden" : ""}><label for="plDesde">Mensalista desde (começa a pagar neste mês)</label><input id="plDesde" class="input" type="month" value="${p && (p.desde || p.mensalista !== false) ? desde(p) : monthKey(new Date())}"></div>
@@ -760,6 +763,7 @@ img { max-width: 100%; }
     openSheet(`${sheetHead("Configurações")}
       <button class="btn primary block" id="stRel">📊 Relatório: frequência, pagamentos e eventos</button>
       <div class="field"><label for="stGrupo">Nome do grupo</label><input id="stGrupo" class="input" value="${esc(c.grupo)}"></div>
+      <div class="field"><label for="stLemb">Começar a cobrar quantos dias antes do vencimento</label><input id="stLemb" class="input num" type="number" min="0" max="15" value="${Number(c.lembreteAntes ?? 3)}"></div>
       <div class="field"><label for="stColetes">Cores dos coletes (na ordem dos times)</label><input id="stColetes" class="input" value="${esc(c.coletes)}" placeholder="Amarelo, Verde, Vermelho, Preto, Lilás"></div>
       <div class="grid2">
         <div class="field"><label for="stQuadra">Quadra por mês</label><input id="stQuadra" class="input num" inputmode="decimal" placeholder="0,00" value="${c.quadra ? String(c.quadra).replace(".", ",") : ""}"></div>
@@ -809,9 +813,73 @@ img { max-width: 100%; }
       $("#stPixTipo", el).onclick = e => { const b = e.target.closest("[data-t]"); if (!b) return; pixTipo = b.dataset.t; el.querySelectorAll("#stPixTipo [data-t]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); const i = $("#stPix", el); i.placeholder = PIXT[pixTipo][0]; i.inputMode = PIXT[pixTipo][1]; i.focus(); };
       const sv = $("#stSave", el);
       if (sv) sv.onclick = async () => {
-        const body = { grupo: $("#stGrupo", el).value.trim() || "Futebol de Sexta", quadra: num($("#stQuadra", el).value), mensalidade: num($("#stMens", el).value), avulso: num($("#stAv", el).value) || 15, vencimento: Math.min(31, Math.max(1, parseInt($("#stVenc", el).value, 10) || 10)), pix: $("#stPix", el).value.trim(), pixTipo, diaJogo: Number($("#stJogo", el).value), coletes: $("#stColetes", el).value.trim(), banco: $("#stBanco", el).value.trim(), titular: $("#stTitular", el).value.trim(), tema };
+        const body = { grupo: $("#stGrupo", el).value.trim() || "Futebol de Sexta", quadra: num($("#stQuadra", el).value), mensalidade: num($("#stMens", el).value), avulso: num($("#stAv", el).value) || 15, vencimento: Math.min(31, Math.max(1, parseInt($("#stVenc", el).value, 10) || 10)), pix: $("#stPix", el).value.trim(), pixTipo, diaJogo: Number($("#stJogo", el).value), coletes: $("#stColetes", el).value.trim(), lembreteAntes: Math.max(0, Math.min(15, parseInt($("#stLemb", el).value, 10) || 0)), banco: $("#stBanco", el).value.trim(), titular: $("#stTitular", el).value.trim(), tema };
         if (await write(db => db.doc("config/main").set(body), "Configurações salvas")) closeSheet();
       };
+    });
+  }
+
+  // ---------- mensagens e cobrança pelo WhatsApp (um toque abre a conversa com o texto pronto) ----------
+  const primeiro = n => String(n || "").trim().split(/\s+/)[0] || "";
+  const temTel = p => (p.phone || "").replace(/\D/g, "").length >= 10;
+  const ultMsg = (pid, tipo) => S.mensagens.find(m => m.pid === pid && (!tipo || m.tipo === tipo));
+  function registraMsg(pid, tipo, mes) {
+    if (!S.db || !S.canWrite) return;
+    const p = playerById(pid) || {};
+    S.db.doc("mensagens/" + uid()).set({ pid, nome: p.name || "", tipo, mes, at: new Date().toISOString(), por: (S.me && S.me.email) || "" }).catch(() => {});
+  }
+  function dividasAvulso(pid) { return S.avulsos.filter(a => a.playerId === pid && !a.paid).sort((a, b) => (a.date || "").localeCompare(b.date || "")); }
+  function textoCobranca(p, m) {
+    const c = cfg(), avs = dividasAvulso(p.id);
+    let t = `Olá, ${primeiro(p.name)}! 👋\nAqui é do *${c.grupo}* ⚽\n`;
+    if (p.mensalista !== false && m && !payOf(p.id, m)) t += `\nLembrete da mensalidade de *${monthLabel(m)}*: *${brl(c.mensalidade)}*, vence ${fmtDate(dueISO(m, c.vencimento))}.`;
+    if (avs.length) t += `\nJogos avulsos em aberto: ${avs.map(a => fmtDateShort(a.date)).join(", ")} · total *${brl(avs.reduce((x, a) => x + (Number(a.amount) || 0), 0))}*.`;
+    return t + "\n" + pixText(c) + `\nSe já pagou, pode desconsiderar. Obrigado! 🙏`;
+  }
+  function textoJogo(p) {
+    const c = cfg(), g = nextGame();
+    const link = S.confJogo && S.confJogo.date >= todayISO() ? `\nConfirme sua presença pelo link: ${linkConfirma(S.confJogo.id)}` : "\nVai jogar? Me responde aqui 👍";
+    return `Olá, ${primeiro(p.name)}! 👋\nTem futebol *${DIAS[g.getDay()]} ${pad(g.getDate())}/${pad(g.getMonth() + 1)}* ⚽ (${c.grupo}).` + link;
+  }
+  function viewMensagens() {
+    const c = cfg(), m = monthKey(new Date()), due = dueISO(m, c.vencimento);
+    const inicio = (() => { const d = new Date(due + "T12:00:00"); d.setDate(d.getDate() - Number(c.lembreteAntes ?? 3)); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; })();
+    const naJanela = todayISO() >= inicio;
+    const devem = S.players.filter(p => p.active !== false && ((p.mensalista !== false && desde(p) <= m && !payOf(p.id, m)) || dividasAvulso(p.id).length));
+    const hojeCob = p => { const u = ultMsg(p.id, "cobranca"); return u && (u.at || "").slice(0, 10) === todayISO(); };
+    devem.sort((a, b) => hojeCob(a) - hojeCob(b) || sortName(a, b));
+    const linhaCob = p => {
+      const u = ultMsg(p.id, "cobranca"), avs = dividasAvulso(p.id);
+      const oque = [p.mensalista !== false && desde(p) <= m && !payOf(p.id, m) ? `mensalidade ${monthShort(m)}` : "", avs.length ? `${avs.length} avulso${avs.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(" + ");
+      const sub = `Deve ${oque}${u ? ` · cobrado ${(u.at || "").slice(0, 10) === todayISO() ? "hoje" : fmtDateShort((u.at || "").slice(0, 10))}` : " · ainda não cobrado"}`;
+      return `<div class="row" style="cursor:default"><span class="main"><div class="name">${esc(p.name)}</div><div class="sub">${sub}</div></span>
+        ${!S.canWrite ? "" : temTel(p) ? `<a class="pill ${hojeCob(p) ? "mute" : "bad"}" style="text-decoration:none;padding:9px 14px" href="${zapLink(p.phone, textoCobranca(p, m))}" target="_blank" rel="noopener" data-log="${esc(p.id)}" data-tipo="cobranca" data-mes="${m}">${hojeCob(p) ? "Cobrar de novo" : "Cobrar"}</a>` : `<button class="pill warn" style="border:0;padding:9px 12px" data-edit="${esc(p.id)}">Sem telefone</button>`}</div>`;
+    };
+    const ativos = S.players.filter(p => p.active !== false && bate(p.name)).sort((a, b) => temTel(b) - temTel(a) || sortName(a, b));
+    const semTel = S.players.filter(p => p.active !== false && !temTel(p)).length;
+    return `
+      <div class="section-title">${naJanela ? "Cobrar hoje" : "Devendo este mês"} <span>${devem.length}</span></div>
+      <div class="card" style="font-size:14px">${naJanela ? `Vencimento ${fmtDate(due)}. Toque em <b>Cobrar</b> para abrir o WhatsApp da pessoa com a mensagem e o Pix prontos. Quem pagar sai da lista sozinho.` : `A cobrança começa em <b>${fmtDate(inicio)}</b> (${Number(c.lembreteAntes ?? 3)} dias antes do vencimento, ${fmtDate(due)}). Dá para mudar na engrenagem.`}</div>
+      <div class="list">${devem.length ? devem.map(linhaCob).join("") : `<div class="empty"><b>Ninguém devendo 🙌</b>Todos pagaram a mensalidade de ${monthLabel(m).toLowerCase()}.</div>`}</div>
+      <div class="section-title">Conversar <span>${semTel ? `${semTel} sem telefone` : ""}</span></div>
+      ${buscaHtml("Buscar pessoa")}
+      <div class="list">${ativos.map(p => { const u = ultMsg(p.id); return `<button class="row" data-conversa="${esc(p.id)}"><span class="main"><div class="name">${esc(p.name)}</div><div class="sub num">${temTel(p) ? esc(p.phone) : "sem telefone"}${u ? ` · última mensagem ${fmtDateShort((u.at || "").slice(0, 10))}` : ""}</div></span>${temTel(p) ? `<span class="pill ok">WhatsApp</span>` : `<span class="pill warn">Sem telefone</span>`}</button>`; }).join("") || `<div class="empty">Ninguém com esse nome.</div>`}</div>`;
+  }
+  function sheetConversa(pid) {
+    const p = playerById(pid); if (!p) return;
+    if (!temTel(p)) { toast("Cadastre o telefone de " + primeiro(p.name) + " primeiro."); return sheetPlayer(pid); }
+    const m = monthKey(new Date()), hist = S.mensagens.filter(x => x.pid === pid).slice(0, 6);
+    const NOMES = { cobranca: "Cobrança", jogo: "Aviso do jogo", livre: "Mensagem" };
+    const devendo = (p.mensalista !== false && desde(p) <= m && !payOf(p.id, m)) || dividasAvulso(pid).length;
+    openSheet(`${sheetHead(p.name)}
+      <div class="sub num" style="margin-top:-6px">${esc(p.phone)}</div>
+      <a class="btn primary block" href="${zapLink(p.phone, textoJogo(p))}" target="_blank" rel="noopener" data-log="${esc(pid)}" data-tipo="jogo">⚽ Avisar do jogo</a>
+      ${devendo ? `<a class="btn danger block" style="background:var(--bad);color:#fff" href="${zapLink(p.phone, textoCobranca(p, m))}" target="_blank" rel="noopener" data-log="${esc(pid)}" data-tipo="cobranca" data-mes="${m}">💰 Cobrar (com Pix)</a>` : `<div class="pill ok" style="align-self:flex-start">Em dia com a mensalidade</div>`}
+      <div class="field"><label for="cvTxt">Mensagem livre</label><textarea id="cvTxt" class="input" style="min-height:90px">Olá, ${esc(primeiro(p.name))}! </textarea></div>
+      <a class="btn ghost block" id="cvGo" href="#" target="_blank" rel="noopener" data-log="${esc(pid)}" data-tipo="livre">Abrir no WhatsApp</a>
+      ${hist.length ? `<div class="field"><span class="lbl">Últimas mensagens enviadas</span><div class="card" style="padding:4px 14px">${hist.map(h => `<div style="display:flex;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px"><b style="flex:1">${NOMES[h.tipo] || h.tipo}</b><span class="num" style="color:var(--muted)">${fmtDateShort((h.at || "").slice(0, 10))} ${(h.at || "").slice(11, 16)}</span></div>`).join("")}</div></div>` : ""}`, el => {
+      const upd = () => { $("#cvGo", el).href = zapLink(p.phone, $("#cvTxt", el).value); };
+      $("#cvTxt", el).addEventListener("input", upd); upd();
     });
   }
 
@@ -1328,7 +1396,7 @@ img { max-width: 100%; }
   }
 
   // ---------- backup ----------
-  const COLS = ["players", "payments", "events", "avulsos", "config", "sorteio", "presenca", "jogos"];
+  const COLS = ["players", "payments", "events", "avulsos", "config", "sorteio", "presenca", "jogos", "mensagens"];
   async function exportBackup() {
     const out = {};
     for (const c of COLS) { const snap = await S.db.collection(c).get(); out[c] = {}; snap.docs.forEach(d => { out[c][d.id] = d.data(); }); }
@@ -1487,7 +1555,10 @@ img { max-width: 100%; }
   $("#btnColab").onclick = () => sheetColab();
   document.addEventListener("input", e => { if (e.target.id === "q") { S.q = e.target.value; S._focusQ = true; render(); } });
   document.addEventListener("click", e => {
+    const lg = e.target.closest("[data-log]");
+    if (lg) { registraMsg(lg.dataset.log, lg.dataset.tipo, lg.dataset.mes || ""); return; }
     if (e.target.closest("#sheet")) return;
+    const cv = e.target.closest("[data-conversa]"); if (cv) return sheetConversa(cv.dataset.conversa);
     const t = e.target.closest("[data-act],[data-pay],[data-edit],[data-event],[data-present],[data-filter],[data-avulso]"); if (!t) return;
     const d = t.dataset;
     if (d.pay) return sheetPayment(d.pay);
@@ -1656,6 +1727,7 @@ img { max-width: 100%; }
       if (d && d.date === todayISO()) { S.present = new Set(d.ids || []); S.removed = new Set(d.removed || []); store.set("day", { date: d.date, ids: d.ids || [], removed: d.removed || [] }); if (!$("#sheet") && S.tab === "times") render(); }
     }, () => {}));
     sub(db.collection("avulsos"), s => { S.avulsos = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); }, "avulsos");
+    sub(db.collection("mensagens"), s => { S.mensagens = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })).sort((a, b) => (b.at || "").localeCompare(a.at || "")); }, "mensagens");
     sub(db.collection("jogos"), s => { S.jogos = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); }, "jogos");
     sub(db.collection("events"), s => { S.events = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); if (S.ouvirEventos) S.ouvirEventos(); }, "events");
     sub(db.doc("config/main"), s => { S.settings = s.exists ? s.data() : null; if (S.settings && S.settings.tema) applyTheme(S.settings.tema); }, "settings");
