@@ -301,7 +301,7 @@ img { max-width: 100%; }
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="config.js?v=202611271449"></script>
+<script src="config.js?v=202612141701"></script>
 <script>
 (function () {
   "use strict";
@@ -341,7 +341,7 @@ img { max-width: 100%; }
   }
   applyTheme(store.get("tema", "verde"));
   // Atualização automática: ao abrir ou voltar ao app, confere se há versão nova no site e recarrega.
-  const VERSAO = "202611271449";
+  const VERSAO = "202612141701";
   async function checaVersao() {
     try {
       const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
@@ -990,6 +990,12 @@ img { max-width: 100%; }
       <div class="card"><div class="meter-label num" style="margin:0"><span>${fmtDate(ev.date)} · <strong>${brl(ev.price)}</strong> por pessoa</span><span>${st.paid.length}/${st.ids.length} pagos</span></div>
         <div class="meter"><i style="width:${st.ids.length ? st.paid.length / st.ids.length * 100 : 0}%"></i></div>
         <div class="meter-label num"><span>Arrecadado <strong class="m-in">${brl(st.total)}</strong></span><span>Falta <strong class="m-out">${brl(Math.max(0, st.esperado - st.total))}</strong></span></div></div>
+      ${S.canWrite ? `<button class="btn ghost block" id="evEditTog">✏️ Mudar nome ou data</button>
+      <div class="card" id="evEditBox" hidden style="display:flex;flex-direction:column;gap:10px">
+        <div class="field" style="margin:0"><label for="evEdName">Nome</label><input id="evEdName" class="input" value="${esc(ev.name || "")}"></div>
+        <div class="field" style="margin:0"><label for="evEdDate">Data</label><input id="evEdDate" class="input" type="date" value="${esc(ev.date || "")}"></div>
+        <button class="btn primary block" id="evEdSave">Salvar</button>
+      </div>` : ""}
       <div class="card" id="evGastos" style="display:flex;flex-direction:column;gap:10px">
         <span class="lbl">Gastos do evento</span>
         ${gastos.length ? gastos.map(g => `<div style="display:flex;align-items:center;gap:8px;font-size:15px"><span style="flex:1;min-width:0">${esc(g.desc)}</span><b class="num">${brl(g.valor)}</b>${S.canWrite ? `<button class="x" data-gdel="${esc(g.id)}" aria-label="Tirar gasto">${ICON.x}</button>` : ""}</div>`).join("") : `<span style="color:var(--muted);font-size:14px">Nenhum gasto anotado ainda.</span>`}
@@ -1045,6 +1051,20 @@ img { max-width: 100%; }
         const d = e.target.closest("[data-gdel]"); if (!d) return;
         if (await save({ gastos: gastos.filter(g => g.id !== d.dataset.gdel) }, "Gasto removido")) reopen();
       });
+      const edT = $("#evEditTog", el);
+      if (edT) edT.onclick = () => { const bx = $("#evEditBox", el); bx.hidden = !bx.hidden; if (!bx.hidden) $("#evEdDate", el).focus(); };
+      const edS = $("#evEdSave", el);
+      if (edS) edS.onclick = async () => {
+        const name = $("#evEdName", el).value.trim(), date = $("#evEdDate", el).value;
+        if (!name) { toast("Dê um nome ao evento."); $("#evEdName", el).focus(); return; }
+        if (!date) { toast("Escolha a data."); $("#evEdDate", el).focus(); return; }
+        if (name === ev.name && date === ev.date) { $("#evEditBox", el).hidden = true; return; }
+        edS.disabled = true;
+        if (await save({ name, date }, "Evento atualizado")) {
+          if (ev.confirma) { try { await fdb.doc("confirma/" + ev.confirma).update({ titulo: `🍖 ${name}`, sub: `${fmtDate(date)}${ev.price ? " · " + brl(ev.price) + " por pessoa" : ""} · vai participar?` }); } catch (er) {} }
+          reopen();
+        } else edS.disabled = false;
+      };
       const ps = $("#evPrecoSave", el); if (ps) ps.onclick = () => setPreco(money($("#evPreco", el).value));
       const us = $("#evUsaSug", el); if (us) us.onclick = () => setPreco(sugestao);
       const col = $("#evColar", el); if (col) col.onclick = () => sheetEventColar(ev.id);
