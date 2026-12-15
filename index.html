@@ -301,12 +301,13 @@ img { max-width: 100%; }
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="config.js?v=202612141701"></script>
+<script src="config.js?v=202612151044"></script>
 <script>
 (function () {
   "use strict";
   // ---------- utilidades ----------
   const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
   const MES3 = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -341,7 +342,7 @@ img { max-width: 100%; }
   }
   applyTheme(store.get("tema", "verde"));
   // Atualização automática: ao abrir ou voltar ao app, confere se há versão nova no site e recarrega.
-  const VERSAO = "202612141701";
+  const VERSAO = "202612151044";
   async function checaVersao() {
     try {
       const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
@@ -371,7 +372,7 @@ img { max-width: 100%; }
   const S = {
     tab: store.get("tab", "caixa"),
     month: monthKey(new Date()),
-    players: [], payments: [], events: [], avulsos: [], colab: [], jogos: [], mensagens: [],
+    players: [], payments: [], events: [], avulsos: [], colab: [], jogos: [], mensagens: [], envios: [], programa: null,
     settings: null, sorteio: null,
     loaded: { players: false, payments: false, events: false, settings: false },
     canWrite: true, db: null, offline: false,
@@ -489,6 +490,8 @@ img { max-width: 100%; }
     else v.innerHTML = viewTimes(fab);
     if (!S.db) v.insertAdjacentHTML("afterbegin", `<div class="banner">Sem conexão com o banco de dados.</div>`);
     else if (!S.canWrite) v.insertAdjacentHTML("afterbegin", `<div class="banner">Você pode ver esta parte, mas não mexer. Peça ao organizador para liberar.</div>`);
+    const av = S.db ? avisoHtml() : ""; if (av) v.insertAdjacentHTML("afterbegin", av);
+    S._pendKey = avisosPendentes().map(x => x.it.id + x.h).join();
     const s = $("#q"); if (s && S._focusQ) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
   }
 
@@ -867,7 +870,7 @@ img { max-width: 100%; }
     };
     const ativos = S.players.filter(p => p.active !== false && bate(p.name)).sort((a, b) => temTel(b) - temTel(a) || sortName(a, b));
     const semTel = S.players.filter(p => p.active !== false && !temTel(p)).length;
-    return `
+    return secaoAvisos() + `
       <div class="section-title">${naJanela ? "Cobrar hoje" : "Devendo este mês"} <span>${devem.length}</span></div>
       <div class="card" style="font-size:14px">${naJanela ? `Vencimento ${fmtDate(due)}. Toque em <b>Cobrar</b> para abrir o WhatsApp da pessoa com a mensagem e o Pix prontos. Quem pagar sai da lista sozinho.` : `A cobrança começa em <b>${fmtDate(inicio)}</b> (${Number(c.lembreteAntes ?? 3)} dias antes do vencimento, ${fmtDate(due)}). Dá para mudar na engrenagem.`}</div>
       <div class="list">${devem.length ? devem.map(linhaCob).join("") : `<div class="empty"><b>Ninguém devendo 🙌</b>Todos pagaram a mensalidade de ${monthLabel(m).toLowerCase()}.</div>`}</div>
@@ -891,6 +894,164 @@ img { max-width: 100%; }
       const upd = () => { $("#cvGo", el).href = zapLink(p.phone, $("#cvTxt", el).value); };
       $("#cvTxt", el).addEventListener("input", upd); upd();
     });
+  }
+
+  // ---------- avisos programados no grupo (lembrete para os colaboradores mandarem o link) ----------
+  // A programação fica em mensagens/_programa; cada envio vira mensagens/envio_<lembrete>_<data>_<hora> com quem mandou.
+  // Não há envio automático (custaria servidor pago): nos horários marcados aparece um aviso no app para quem cuida das mensagens.
+  const DIAS_CURTO = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+  const ICS_DIA = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+  const agoraHM = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const progItens = () => ((S.programa && S.programa.itens) || []).filter(Boolean);
+  const envioId = (lid, data, h) => `envio_${lid}_${data}_${String(h).replace(":", "")}`;
+  const envioDe = (lid, data, h) => S.envios.find(x => x.id === envioId(lid, data, h));
+  const valeHoje = (it, dia = todayISO()) => it.data ? it.data === dia : (it.dias || []).includes(new Date(dia + "T12:00:00").getDay());
+  const horasDe = it => (it.horas || []).filter(h => /^\d\d:\d\d$/.test(h)).sort();
+  const nomeEu = () => (S.perfil && S.perfil.name) || (S.isAdmin ? "Organizador" : (S.me && S.me.email) || "");
+  function quandoTxt(it) {
+    if (it.data) return fmtDate(it.data);
+    const ds = (it.dias || []).slice().sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+    return ds.length === 7 ? "Todo dia" : ds.length ? "Toda " + ds.map(d => DIAS_CURTO[d].toLowerCase()).join(", ") : "Nenhum dia";
+  }
+  const oQueTxt = it => { const ev = it.evento && S.events.find(e => e.id === it.evento); return [it.jogo ? "link do jogo" : "", ev ? "link do evento " + ev.name : it.evento ? "evento excluído" : ""].filter(Boolean).join(" + ") || "só a mensagem"; };
+  // monta o texto do grupo; "falta" lista os links que ainda não foram criados
+  function textoGrupo(it) {
+    const c = cfg(), partes = [], falta = [];
+    if ((it.msg || "").trim()) partes.push(it.msg.trim());
+    if (it.jogo) {
+      const g = nextGame();
+      if (S.confJogo && S.confJogo.date === nextGameISO()) partes.push(`⚽ *${c.grupo}* — ${DIAS[g.getDay()]} ${pad(g.getDate())}/${pad(g.getMonth() + 1)}\nConfirme sua presença: abra o link, toque no seu nome e escolha *✅ Vou* ou *❌ Não vou* 👇\n${linkConfirma(S.confJogo.id)}`);
+      else falta.push("jogo");
+    }
+    const ev = it.evento && S.events.find(e => e.id === it.evento);
+    if (ev && (ev.date || "") >= todayISO()) {
+      if (ev.confirma) partes.push(`🍖 *${ev.name}* — ${fmtDate(ev.date)}${ev.price ? `\nValor: ${brl(ev.price)} por pessoa` : ""}\nVai participar? Toque no seu nome no link 👇\n${linkConfirma(ev.confirma)}`);
+      else falta.push("evento");
+    }
+    return { txt: partes.join("\n\n"), falta, ev };
+  }
+  // horários que já chegaram hoje e ninguém mandou (só o mais recente de cada programação)
+  function avisosPendentes() {
+    if (!S.me || !S.pode || !S.pode("mensagens") || !S.programa) return [];
+    const hoje = todayISO(), agora = agoraHM(), out = [];
+    progItens().filter(it => it.ativo !== false && valeHoje(it)).forEach(it => {
+      const h = horasDe(it).filter(x => x <= agora).pop();
+      if (h && !envioDe(it.id, hoje, h)) out.push({ it, h });
+    });
+    return out;
+  }
+  function avisoHtml() {
+    return avisosPendentes().map(({ it, h }) => {
+      const { txt, falta } = textoGrupo(it);
+      const podeCriar = falta.every(f => S.pode(f === "jogo" ? "times" : "eventos"));
+      const nomes = falta.map(f => f === "jogo" ? "do jogo" : "do evento").join(" e ");
+      const acao = falta.length
+        ? (podeCriar ? `<button class="btn primary" data-lemb-prep="${esc(it.id)}">Preparar o link ${nomes}</button>` : `<div style="font-size:14px">O link ${nomes} ainda não foi criado. Peça para quem cuida ${falta.includes("jogo") ? "dos Times" : "dos Eventos"} criar.</div>`)
+        : `<a class="btn primary" style="background:#25d366" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener" data-lemb-env="${esc(it.id)}" data-h="${h}">📲 Enviar no grupo</a>`;
+      return `<div class="card" style="display:flex;flex-direction:column;gap:10px;border:2px solid #25d366;background:var(--ok-bg)">
+        <div style="font-size:16px"><b>📣 Hora de mandar no grupo (${h})</b><div style="font-size:13px;color:var(--muted);margin-top:2px">${esc(oQueTxt(it))}. Quem mandar primeiro tira o aviso para os outros.</div></div>
+        <div class="btnrow">${acao}<button class="btn ghost" data-lemb-pular="${esc(it.id)}" data-h="${h}" style="flex:0 1 110px">Pular</button></div></div>`;
+    }).join("");
+  }
+  async function marcaEnvio(lid, h, pulado) {
+    if (!S.db) return;
+    const data = todayISO(), id = envioId(lid, data, h), ref = S.db.doc("mensagens/" + id);
+    const body = { tipo: "envio", lid, data, hora: h, por: (S.me && S.me.email) || "", porNome: nomeEu(), at: new Date().toISOString(), pulado: !!pulado };
+    if (!S.envios.some(x => x.id === id)) S.envios = S.envios.concat([Object.assign({ id }, body)]);
+    render();
+    try {
+      const antes = await S.db.runTransaction(async t => { const d = await t.get(ref); if (d.exists) return d.data(); t.set(ref, body); return null; });
+      if (antes && !pulado) toast(`${antes.porNome || "Outro colaborador"} já tinha ${antes.pulado ? "pulado" : "mandado"}${antes.at ? " às " + new Date(antes.at).toTimeString().slice(0, 5) : ""}.`);
+    } catch (e) { ref.set(body).catch(() => {}); }
+  }
+  async function preparaLinks(lid) {
+    const it = progItens().find(x => x.id === lid); if (!it || !S.db) return;
+    const { falta, ev } = textoGrupo(it);
+    toast("Preparando o link…");
+    try {
+      if (falta.includes("jogo")) await criaLinkJogo(S.db);
+      if (falta.includes("evento") && ev) await criaLinkEvento(S.db, ev);
+      toast("Link pronto! Agora toque em Enviar no grupo.");
+    } catch (e) { toast("Não consegui criar o link (" + (e.code || e.message || "erro") + ")."); }
+    render();
+  }
+  function secaoAvisos() {
+    const its = progItens(), hoje = todayISO();
+    const linha = it => {
+      const hs = horasDe(it), hj = it.ativo !== false && valeHoje(it), agora = agoraHM();
+      const ult = hs.filter(h => h <= agora).pop();
+      const st = hj ? hs.map(h => { const e = envioDe(it.id, hoje, h); return e ? `${h} ${e.pulado ? "⏭️" : "✅"} ${esc(primeiro(e.porNome))}` : h === ult ? `${h} ⏳` : h < agora ? `${h} –` : `${h}`; }).join(" · ") : hs.join(" · ");
+      return `<button class="row" data-lemb-edit="${esc(it.id)}" style="${it.ativo === false ? "opacity:.55" : ""}"><span class="main"><div class="name">${esc(quandoTxt(it))}${it.ativo === false ? " (pausado)" : ""}</div><div class="sub">${esc(oQueTxt(it))}</div><div class="sub num">${hj ? "Hoje: " : ""}${st}</div></span><span class="pill ${hj ? "ok" : "mute"}">${hj ? "hoje" : "editar"}</span></button>`;
+    };
+    return `<div class="section-title">Avisos no grupo <span>${its.length ? its.length + (its.length === 1 ? " programado" : " programados") : ""}</span></div>
+      <div class="card" style="font-size:14px">Nos horários programados aparece um aviso aqui no app para os colaboradores, com o botão que abre o WhatsApp com a mensagem e o link prontos. Quem mandar primeiro tira o aviso dos outros. ✅ mandado · ⏳ esperando alguém mandar · – passou sem envio.</div>
+      <div class="list">${its.map(linha).join("")}</div>
+      ${S.canWrite ? `<div class="btnrow"><button class="btn primary" data-lemb-edit="">${ICON.plus}Programar horários</button>${its.length ? `<button class="btn ghost" data-lemb-ics>📅 Alarme no celular</button>` : ""}</div>` : ""}`;
+  }
+  function salvaPrograma(itens) {
+    return write(db => db.doc("mensagens/_programa").set({ tipo: "programa", itens, at: new Date().toISOString(), por: (S.me && S.me.email) || "" }), "Avisos salvos");
+  }
+  function sheetAviso(lid) {
+    area("mensagens");
+    const atual = lid ? progItens().find(x => x.id === lid) : null;
+    const dj = Number(cfg().diaJogo ?? 5);
+    const d = atual ? JSON.parse(JSON.stringify(atual)) : { id: uid(), ativo: true, dias: [(dj + 6) % 7, dj], data: "", horas: ["09:00", "12:00", "17:00", "20:00"], jogo: true, evento: "", msg: "" };
+    const evs = S.events.filter(e => (e.date || "") >= todayISO() || e.id === d.evento).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+    const hs = d.horas.concat(["", "", "", ""]).slice(0, Math.max(4, d.horas.length));
+    openSheet(`${sheetHead(atual ? "Editar aviso no grupo" : "Programar aviso no grupo")}
+      <div class="field"><span class="lbl">Quando</span><div class="seg" id="avQuando" style="grid-template-columns:1fr 1fr"><button type="button" data-v="semana" aria-pressed="${!d.data}">Toda semana</button><button type="button" data-v="data" aria-pressed="${!!d.data}">Num dia só</button></div></div>
+      <div class="field" id="avDiasF" ${d.data ? "hidden" : ""}><span class="lbl">Dias da semana</span><div class="chips">${[1, 2, 3, 4, 5, 6, 0].map(i => `<button type="button" class="chip" data-dia="${i}" aria-pressed="${(d.dias || []).includes(i)}">${DIAS_CURTO[i]}</button>`).join("")}</div></div>
+      <div class="field" id="avDataF" ${d.data ? "" : "hidden"}><label for="avData">Data</label><input id="avData" class="input" type="date" value="${esc(d.data || nextGameISO())}"></div>
+      <div class="field"><span class="lbl">Horários (deixe em branco o que não usar)</span><div class="grid2">${hs.map((h, i) => `<input class="input num" type="time" data-hora="${i}" value="${esc(h)}">`).join("")}</div></div>
+      <div class="field"><span class="lbl">O que mandar</span><div class="chips"><button type="button" class="chip" id="avJogo" aria-pressed="${!!d.jogo}">⚽ Link do jogo</button></div></div>
+      <div class="field"><label for="avEv">Link do evento</label><select id="avEv" class="input"><option value="">Nenhum</option>${evs.map(e => `<option value="${esc(e.id)}" ${e.id === d.evento ? "selected" : ""}>${esc(e.name)} · ${fmtDate(e.date)}</option>`).join("")}</select></div>
+      <div class="field"><label for="avMsg">Mensagem antes do link (opcional)</label><textarea id="avMsg" class="input" style="min-height:70px" placeholder="Ex: Bom dia, pessoal! Bora confirmar 👇">${esc(d.msg || "")}</textarea></div>
+      <button class="toggle" id="avAtivo" role="switch" aria-checked="${d.ativo !== false}"><span class="main"><b>Ligado</b><div style="font-size:13px;color:var(--muted)">Desligue para pausar sem apagar</div></span><span class="sw"></span></button>
+      <button class="btn primary block" id="avSalvar">Salvar</button>
+      ${atual ? `<button class="btn danger block" id="avDel">Apagar este aviso</button>` : ""}`, el => {
+      $$("#avQuando button", el).forEach(b => b.onclick = () => { $$("#avQuando button", el).forEach(x => x.setAttribute("aria-pressed", String(x === b))); $("#avDiasF", el).hidden = b.dataset.v !== "semana"; $("#avDataF", el).hidden = b.dataset.v === "semana"; });
+      $$("[data-dia]", el).forEach(b => b.onclick = () => b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")));
+      ["#avJogo", "#avAtivo"].forEach(s => { $(s, el).onclick = e => { const t = e.currentTarget, a = t.hasAttribute("aria-checked") ? "aria-checked" : "aria-pressed"; t.setAttribute(a, String(t.getAttribute(a) !== "true")); }; });
+      $("#avSalvar", el).onclick = async e => {
+        const porData = $("#avQuando [data-v=data]", el).getAttribute("aria-pressed") === "true";
+        const it = { id: d.id, ativo: $("#avAtivo", el).getAttribute("aria-checked") === "true",
+          dias: porData ? [] : $$("[data-dia]", el).filter(b => b.getAttribute("aria-pressed") === "true").map(b => Number(b.dataset.dia)),
+          data: porData ? $("#avData", el).value : "",
+          horas: [...new Set($$("[data-hora]", el).map(x => x.value).filter(Boolean))].sort(),
+          jogo: $("#avJogo", el).getAttribute("aria-pressed") === "true", evento: $("#avEv", el).value, msg: $("#avMsg", el).value.trim() };
+        if (!it.horas.length) return toast("Escolha pelo menos um horário.");
+        if (porData ? !it.data : !it.dias.length) return toast(porData ? "Escolha a data." : "Escolha pelo menos um dia.");
+        if (!it.jogo && !it.evento && !it.msg) return toast("Escolha o link do jogo, um evento ou escreva a mensagem.");
+        e.currentTarget.disabled = true;
+        const itens = progItens().filter(x => x.id !== it.id).concat([it]);
+        if (await salvaPrograma(itens)) closeSheet(); else e.currentTarget.disabled = false;
+      };
+      const del = $("#avDel", el); if (del) del.onclick = async () => { if (await salvaPrograma(progItens().filter(x => x.id !== d.id))) closeSheet(); };
+    });
+  }
+  // arquivo de agenda (.ics): o celular toca o alarme nos horários mesmo com o app fechado
+  function baixaAgenda() {
+    const prox = dia => { const t = new Date(); t.setHours(12, 0, 0, 0); while (t.getDay() !== dia) t.setDate(t.getDate() + 1); return t; };
+    const ymd = t => `${t.getFullYear()}${pad(t.getMonth() + 1)}${pad(t.getDate())}`;
+    const ev = [];
+    progItens().filter(it => it.ativo !== false).forEach(it => {
+      const datas = it.data ? [[new Date(it.data + "T12:00:00"), ""]] : (it.dias || []).map(dd => [prox(dd), "RRULE:FREQ=WEEKLY;BYDAY=" + ICS_DIA[dd]]);
+      datas.forEach(([t, rr]) => horasDe(it).forEach(h => {
+        const hm = h.replace(":", "");
+        ev.push(["BEGIN:VEVENT", `UID:${it.id}-${ymd(t)}-${hm}@futebol`, `DTSTAMP:${ymd(new Date())}T000000Z`, `DTSTART:${ymd(t)}T${hm}00`, "DURATION:PT10M", rr,
+          "SUMMARY:📣 Mandar o link no grupo", `DESCRIPTION:Abra o app e toque em Enviar no grupo: ${SITE}`, `URL:${SITE}`,
+          "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Mandar o link no grupo", "TRIGGER:PT0M", "END:VALARM", "END:VEVENT"].filter(Boolean).join("\r\n"));
+      }));
+    });
+    if (!ev.length) return toast("Nenhum aviso ligado.");
+    const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//futebol//avisos//PT", "CALSCALE:GREGORIAN"].concat(ev, ["END:VCALENDAR"]).join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" })); a.download = "avisos-grupo.ics";
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    openSheet(`${sheetHead("Alarme no celular")}
+      <p style="margin:0;font-size:15px">Baixei o arquivo <b>avisos-grupo.ics</b>. Abra ele e toque em <b>Adicionar</b> na agenda do celular. Assim o celular avisa nos horários <b>mesmo com o app fechado</b>.</p>
+      <p style="margin:0;font-size:14px;color:var(--muted)">Quando o alarme tocar, abra o app e toque em <b>Enviar no grupo</b>. Se mudar os horários aqui, baixe de novo (e apague os antigos da agenda).</p>
+      <button class="btn primary block" data-close>Entendi</button>`);
   }
 
   function sheetRelatorio() {
@@ -1255,26 +1416,35 @@ img { max-width: 100%; }
       $("#lkCopy", el).onclick = () => copyText(txt, $("#lkTxt", el));
     });
   }
-  async function linkJogo() {
-    const g = nextGame(), date = `${g.getFullYear()}-${pad(g.getMonth() + 1)}-${pad(g.getDate())}`, c = cfg();
+  const nextGameISO = () => { const g = nextGame(); return `${g.getFullYear()}-${pad(g.getMonth() + 1)}-${pad(g.getDate())}`; };
+  // cria (ou reaproveita) a lista de confirmação do próximo jogo e devolve o id
+  async function criaLinkJogo(db) {
+    const g = nextGame(), date = nextGameISO(), c = cfg();
     const atual = S.confJogo && S.confJogo.date === date ? S.confJogo.id : null;
     const GR = ["Mensalistas", "Mensalistas", "Avulsos", "Crianças"];
     const act = S.players.filter(p => p.active !== false).sort(byPrio).map(p => ({ id: p.id, name: p.name, grupo: GR[prio(p).g], s: date === todayISO() && S.present.has(p.id) ? "vai" : date === todayISO() && S.removed.has(p.id) ? "nao" : "" }));
+    const id = await abrirConfirma(db, atual, "jogo-" + date, `⚽ ${c.grupo}`, `${DIAS[g.getDay()]} ${pad(g.getDate())}/${pad(g.getMonth() + 1)} · quem vai jogar?`, act);
+    await db.doc("config/confirma").set({ jogo: { date, id } }, { merge: true });
+    S.confJogo = { date, id };
+    return id;
+  }
+  async function linkJogo() {
+    const g = nextGame(), c = cfg();
     let id = null;
-    const ok = await write(async db => {
-      id = await abrirConfirma(db, atual, "jogo-" + date, `⚽ ${c.grupo}`, `${DIAS[g.getDay()]} ${pad(g.getDate())}/${pad(g.getMonth() + 1)} · quem vai jogar?`, act);
-      await db.doc("config/confirma").set({ jogo: { date, id } }, { merge: true });
-    });
+    const ok = await write(async db => { id = await criaLinkJogo(db); });
     if (ok && id) sheetLink(`⚽ *${c.grupo}* — ${DIAS[g.getDay()]} ${pad(g.getDate())}/${pad(g.getMonth() + 1)}`, id, pixText(c));
   }
-  async function linkEvento(ev) {
+  async function criaLinkEvento(db, ev) {
     const people = ev.people || {};
     const pl = S.players.filter(p => p.active !== false || people[p.id]).sort(sortName).map(p => ({ id: p.id, name: p.name, s: people[p.id] && people[p.id].vai ? "vai" : "" }));
+    const id = await abrirConfirma(db, ev.confirma || null, "ev", `🍖 ${ev.name}`, `${fmtDate(ev.date)}${ev.price ? " · " + brl(ev.price) + " por pessoa" : ""} · vai participar?`, pl);
+    if (ev.confirma !== id) await db.doc("events/" + ev.id).update({ confirma: id });
+    ev.confirma = id;
+    return id;
+  }
+  async function linkEvento(ev) {
     let id = null;
-    const ok = await write(async db => {
-      id = await abrirConfirma(db, ev.confirma || null, "ev", `🍖 ${ev.name}`, `${fmtDate(ev.date)}${ev.price ? " · " + brl(ev.price) + " por pessoa" : ""} · vai participar?`, pl);
-      if (ev.confirma !== id) await db.doc("events/" + ev.id).update({ confirma: id });
-    });
+    const ok = await write(async db => { id = await criaLinkEvento(db, ev); });
     if (ok && id) sheetLink(`🍖 *${ev.name}* — ${fmtDate(ev.date)}` + (ev.price ? `\nValor: ${brl(ev.price)} por pessoa` : ""), id, ev.price ? pixText(cfg()) : "");
   }
   const norm = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -1602,8 +1772,13 @@ img { max-width: 100%; }
   document.addEventListener("click", e => {
     const lg = e.target.closest("[data-log]");
     if (lg) { registraMsg(lg.dataset.log, lg.dataset.tipo, lg.dataset.mes || ""); return; }
+    const le = e.target.closest("[data-lemb-env]"); if (le) { marcaEnvio(le.dataset.lembEnv, le.dataset.h, false); return; }
+    const lp = e.target.closest("[data-lemb-pular]"); if (lp) return marcaEnvio(lp.dataset.lembPular, lp.dataset.h, true);
+    const lr = e.target.closest("[data-lemb-prep]"); if (lr) return preparaLinks(lr.dataset.lembPrep);
     if (e.target.closest("#sheet")) return;
     const cv = e.target.closest("[data-conversa]"); if (cv) return sheetConversa(cv.dataset.conversa);
+    const ld = e.target.closest("[data-lemb-edit]"); if (ld) return S.canWrite ? sheetAviso(ld.dataset.lembEdit) : null;
+    if (e.target.closest("[data-lemb-ics]")) return baixaAgenda();
     const t = e.target.closest("[data-act],[data-pay],[data-edit],[data-event],[data-present],[data-filter],[data-avulso]"); if (!t) return;
     const d = t.dataset;
     if (d.pay) return sheetPayment(d.pay);
@@ -1635,6 +1810,14 @@ img { max-width: 100%; }
     }
   });
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
+  // a cada 30 s confere se chegou a hora de algum aviso no grupo; vibra quando aparece um novo
+  const confereAvisos = () => {
+    if (!S.db || $("#sheet")) return;
+    const k = avisosPendentes().map(x => x.it.id + x.h).join();
+    if (k !== S._pendKey) { const novo = k && k.length >= (S._pendKey || "").length; render(); if (novo && navigator.vibrate) try { navigator.vibrate([200, 100, 200]); } catch (e) {} }
+  };
+  setInterval(confereAvisos, 30000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") confereAvisos(); });
 
   // ---------- dados ----------
   render();
@@ -1773,7 +1956,12 @@ img { max-width: 100%; }
       if (d && d.date === todayISO()) { S.present = new Set(d.ids || []); S.removed = new Set(d.removed || []); store.set("day", { date: d.date, ids: d.ids || [], removed: d.removed || [] }); if (!$("#sheet") && S.tab === "times") render(); }
     }, () => {}));
     sub(db.collection("avulsos"), s => { S.avulsos = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); }, "avulsos");
-    sub(db.collection("mensagens"), s => { S.mensagens = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })).sort((a, b) => (b.at || "").localeCompare(a.at || "")); }, "mensagens");
+    sub(db.collection("mensagens"), s => {
+      const ms = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })).sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+      S.programa = ms.find(m => m.id === "_programa") || null;
+      S.envios = ms.filter(m => m.tipo === "envio");
+      S.mensagens = ms.filter(m => m.pid);
+    }, "mensagens");
     sub(db.collection("jogos"), s => { S.jogos = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); }, "jogos");
     sub(db.collection("events"), s => { S.events = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); if (S.ouvirEventos) S.ouvirEventos(); }, "events");
     sub(db.doc("config/main"), s => { S.settings = s.exists ? s.data() : null; if (S.settings && S.settings.tema) applyTheme(S.settings.tema); }, "settings");
