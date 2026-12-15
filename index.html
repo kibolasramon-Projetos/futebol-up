@@ -301,7 +301,7 @@ img { max-width: 100%; }
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="config.js?v=202612141701"></script>
+<script src="config.js?v=202612151032"></script>
 <script>
 (function () {
   "use strict";
@@ -341,7 +341,7 @@ img { max-width: 100%; }
   }
   applyTheme(store.get("tema", "verde"));
   // Atualização automática: ao abrir ou voltar ao app, confere se há versão nova no site e recarrega.
-  const VERSAO = "202612141701";
+  const VERSAO = "202612151032";
   async function checaVersao() {
     try {
       const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
@@ -597,12 +597,17 @@ img { max-width: 100%; }
       </div>`;
   }
 
+  // jogadores que confirmaram "vai" em algum evento marcado para hoje
+  const vaiEventoHoje = () => { const ids = new Set(); S.events.filter(e => e.date === todayISO()).forEach(e => Object.entries(e.people || {}).forEach(([id, x]) => { if (x && x.vai && !x.guest) ids.add(id); })); return ids; };
   function viewTimes(fab) {
     const act = S.players.filter(p => p.active !== false).sort(byPrio);
     [...S.present].forEach(id => { if (!act.find(p => p.id === id)) S.present.delete(id); });
     // quem pagou a mensalidade já entra marcado; desmarcar é manual
     let changed = false;
     act.forEach(p => { if (prio(p).g === 0 && !S.removed.has(p.id) && !S.present.has(p.id)) { S.present.add(p.id); changed = true; } });
+    // quem confirmou "vai" num evento de hoje também já entra marcado
+    const evConf = vaiEventoHoje();
+    act.forEach(p => { if (evConf.has(p.id) && !S.removed.has(p.id) && !S.present.has(p.id)) { S.present.add(p.id); changed = true; } });
     if (changed) saveDay();
     const n = S.present.size, per = S.perTeam;
     const cut = Math.floor(n / per) >= 2 ? Math.floor(n / per) * per : n;
@@ -614,7 +619,7 @@ img { max-width: 100%; }
     const GR = ["Pagaram a mensalidade · ordem de pagamento", "Mensalistas que ainda não pagaram", "Avulsos", "Crianças"];
     const row = p => {
       const pr = prio(p), i = posOf(p.id);
-      const tag = pr.pay ? `<span class="pill ok">Pago ${fmtDateShort(pr.pay.paidAt)}</span>` : pr.av ? `<span class="pill ok">Pagou hoje</span>` : "";
+      const tag = pr.pay ? `<span class="pill ok">Pago ${fmtDateShort(pr.pay.paidAt)}</span>` : pr.av ? `<span class="pill ok">Pagou hoje</span>` : evConf.has(p.id) ? `<span class="pill mute">Confirmou no evento</span>` : "";
       const fil = i < 0 ? "" : i < cut ? `${i + 1}º na fila` : `${i + 1}º · fica para o próximo`;
       return `<button class="row ${pr.pay || pr.av ? "paid" : ""}" data-present="${esc(p.id)}" aria-pressed="${S.present.has(p.id)}">
           <span class="check">${ICON.check}</span>
@@ -629,7 +634,7 @@ img { max-width: 100%; }
       ${S.canWrite ? `<button class="btn primary block" data-act="linkJogo">📲 Enviar link para confirmar presença</button>` : ""}
       ${S.confJogo && S.confJogo.date >= todayISO() && S.confResp ? `<div class="card" style="font-size:14px">Respostas pelo link: <b class="m-in">${S.confResp.vai} vão</b> · <b class="m-out">${S.confResp.nao} não vão</b> · ${S.confResp.sem} sem resposta</div>` : ""}
       <div class="btnrow"><button class="btn ghost" data-act="zapLista">${ICON.copy}Lista para copiar</button><button class="btn ghost" data-act="zapColar">${ICON.check}Colar confirmações</button></div>
-      <div class="card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="flex:1 1 200px;font-size:14px">Quem pagou a mensalidade já entra marcado. Se alguém faltar, desmarque. Avulsos e crianças ficam no fim da fila.</div>
+      <div class="card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="flex:1 1 200px;font-size:14px">Quem pagou a mensalidade${evConf.size ? " ou confirmou no evento de hoje" : ""} já entra marcado. Se alguém faltar, desmarque. Avulsos e crianças ficam no fim da fila.</div>
         <button class="btn ghost" style="min-height:38px;padding:6px 14px" data-act="${n ? "none" : "all"}">${n ? "Desmarcar todos" : "Marcar todos"}</button></div>
       ${buscaHtml("Buscar jogador")}
       ${act.length ? sections || `<div class="empty">Ninguém com esse nome.</div>` : `<div class="empty"><b>Nenhum jogador</b>Cadastre o elenco na aba Jogadores.</div>`}`;
@@ -1011,10 +1016,12 @@ img { max-width: 100%; }
       <textarea id="evTxt" class="input" readonly hidden></textarea>
       <div id="evAddBox" hidden class="field">
         <div class="field"><label for="evGuest">Convidado (fora do elenco)</label><div style="display:flex;gap:8px"><input id="evGuest" class="input" placeholder="Nome"><button class="btn primary" id="evGuestAdd">Incluir</button></div></div>
-        ${out.length ? `<span class="lbl">Do elenco</span><div class="chips">${out.map(p => `<button class="chip" data-addp="${esc(p.id)}">${esc(p.name)}</button>`).join("")}</div>` : ""}
+        ${out.length ? `<span class="lbl">Do elenco</span><div class="chips">${out.map(p => `<button class="chip" data-nome="${esc(norm(p.name))}" data-addp="${esc(p.id)}">${esc(p.name)}</button>`).join("")}</div>` : ""}
       </div>
-      <div class="list">
-        ${ids.length ? ids.map(id => { const x = people[id]; return `<div class="row">
+      ${ids.length > 1 || out.length ? `<div class="search">${ICON.search}<input id="evBusca" class="input" placeholder="Buscar nome no evento" autocomplete="off" type="search"></div>
+      <div id="evBuscaVazio" class="empty" hidden>Ninguém com esse nome no evento.${S.canWrite && out.length ? " Veja em Adicionar pessoa." : ""}</div>` : ""}
+      <div class="list" id="evLista">
+        ${ids.length ? ids.map(id => { const x = people[id]; return `<div class="row" data-nome="${esc(norm(nameOf(id)))}">
           <span class="main"><div class="name">${esc(nameOf(id))}${x.guest ? ' <span class="pill mute">convidado</span>' : ""}</div><div class="sub num">${x.vai ? "Vai ✅ · " : ""}${x.paid ? `Pagou ${brl(x.amount || ev.price)} · ${fmtDateShort(x.paidAt)} · ${esc(x.method || "")}` : "Não pagou"}</div></span>
           ${S.canWrite ? `<button class="pill ${x.paid ? "ok" : "bad"}" style="border:0;padding:8px 12px" data-epay="${esc(id)}">${x.paid ? "Pago ✓" : "Marcar pago"}</button>
           <button class="x" data-erm="${esc(id)}" aria-label="Tirar do evento">${ICON.x}</button>` : `<span class="pill ${x.paid ? "ok" : "bad"}">${x.paid ? "Pago" : "Devendo"}</span>`}
@@ -1036,6 +1043,14 @@ img { max-width: 100%; }
         copyText(txt, $("#evTxt", el));
       };
       const add = $("#evAdd", el); if (add) add.onclick = () => { const b = $("#evAddBox", el); b.hidden = !b.hidden; };
+      const busca = $("#evBusca", el);
+      if (busca) busca.oninput = () => {
+        const q = norm(busca.value); let vis = 0;
+        $("#evLista", el).querySelectorAll("[data-nome]").forEach(r => { const ok = !q || r.dataset.nome.includes(q); r.hidden = !ok; if (ok) vis++; });
+        let fora = 0; el.querySelectorAll("#evAddBox [data-nome]").forEach(c => { const ok = !q || c.dataset.nome.includes(q); c.hidden = !ok; if (ok) fora++; });
+        if (q && fora && vis === 0) $("#evAddBox", el).hidden = false;
+        $("#evBuscaVazio", el).hidden = !(q && vis === 0);
+      };
       $("#evZap", el).onclick = () => sheetEventZap(ev.id);
       const lk = $("#evLink", el); if (lk) lk.onclick = () => linkEvento(ev);
       const money = v => parseFloat(String(v || "0").replace(/\s|R\$/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")) || 0;
